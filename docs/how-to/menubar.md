@@ -19,7 +19,9 @@ The app needs macOS 13 or later. It runs with or without the
 
 ## Add the app
 
-Run `caret install` at a terminal. On macOS 13 or later, it asks:
+Run `caret install` at a terminal. If it shows your saved answers, answer **No** to
+**Use these settings?** first (see [Change your answers](install.md#change-your-answers)).
+On macOS 13 or later, it asks:
 
 ```text
 Show caret in the menu bar?
@@ -105,8 +107,9 @@ log show --last 1h --predicate 'subsystem == "dev.excessive.caret.menubar"'
 
 ## Remove the app
 
-Run `caret install` and answer **No**. That removes the app and its LaunchAgent and keeps
-the rest of caret.
+Run `caret install`, answer **No** to **Use these settings?** if it asks (see
+[Change your answers](install.md#change-your-answers)), then **No** to the menu bar
+question. That removes the app and its LaunchAgent and keeps the rest of caret.
 
 To remove all of caret, the app included, run `caret install --uninstall` (see
 [Remove caret](install.md#remove-caret)).

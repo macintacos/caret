@@ -131,6 +131,11 @@ export function updateCheckFile(): string {
   return `${stateDir()}/update-check.json`;
 }
 
+/** The answers of the last finished interactive `caret install`. */
+export function installAnswersFile(): string {
+  return `${stateDir()}/install-answers.json`;
+}
+
 /** Directory holding the live logs, their archive/, the rotation locks, and
  * `caret redact`'s *.redacted.log siblings — so the state dir's root stays
  * reviews, the daemon lock, and the update-check record (EXC-1068). */

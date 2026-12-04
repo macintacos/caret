@@ -11,16 +11,18 @@ Two commands turn off different amounts of caret:
 
 ## Stop caret starting at login
 
-Run `caret install` and answer **I'll run it myself**. That removes the
+Run `caret install` and answer **I'll run it myself** (to change a saved answer, see
+[Change your answers](install.md#change-your-answers)). That removes the
 [background service](../reference/glossary.md#background-service) `caret install` set up,
 so the [review page](../reference/glossary.md#review-page) is no longer up from login
 onward. The install then prints how to bring the review page up by hand: `caret serve`
 keeps it up until you stop it with `ctrl+c` (see
 [Run caret yourself](install.md#run-caret-yourself)).
 
-The choice isn't saved anywhere, so a later `caret install` at a terminal asks again.
-Without a terminal, `caret install` can't ask, so it leaves things as they are: it
-refreshes the service if one is registered, and adds none otherwise.
+caret saves the choice, so a later `caret install` at a terminal keeps it unless you
+answer **No** to **Use these settings?**. Without a terminal, `caret install` can't ask,
+so it leaves things as they are: it refreshes the service if one is registered, and adds
+none otherwise.
 
 ## Remove caret
 
@@ -35,8 +37,10 @@ itself once it finds no caret installed anywhere, its own copies included.
 `--uninstall` also removes the [menubar app](menubar.md) and the macOS file that starts it
 at login. So does the launcher when it cleans up on its own.
 
-To remove only the menubar app, run `caret install` and answer **No** to its question (see
-[Show caret in the menu bar](menubar.md#remove-the-app)).
+To remove only the menubar app, run `caret install`, answer **No** to
+**Use these settings?** if it asks, then **No** to the menu bar question (see
+[Show caret in the menu bar](menubar.md#remove-the-app) and
+[Change your answers](install.md#change-your-answers)).
 
 ## If macOS Login Items shows caret
 

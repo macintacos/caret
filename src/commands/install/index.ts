@@ -5,12 +5,25 @@
 // Code when it detected nothing), so CI never hangs on a prompt. The same TTY is then
 // asked whether caret keeps the review UI running and, on macOS 13 or later, whether to
 // show caret in the menu bar; without one, the service and the menubar app are left as
-// found. Every install ends by acquiring the rumdl plan formatter: it is part of a
-// working caret, not a step anyone can skip or forget. `--uninstall` is machine-wide — it
-// removes caret from every agent in the registry, with the service and the menubar app,
-// since the residency it tears down alongside them is one per machine. Neither it nor
-// `--dry-run` acquires rumdl.
+// found. Where an earlier interactive install finished, the TTY is first offered its saved
+// answers, and a finished interactive install saves its own. Every install ends by
+// acquiring the rumdl plan formatter: it is part of a working caret, not a step anyone can
+// skip or forget. `--uninstall` is machine-wide — it removes caret from every agent in the
+// registry, with the service and the menubar app, since the residency it tears down
+// alongside them is one per machine. Neither it nor `--dry-run` acquires rumdl.
 
+import {
+  type AnswersStore,
+  chooserAnswers,
+  createAnswersStore,
+  type InstallAnswers,
+  installFrom,
+  nextAnswers,
+  planQuestions,
+  type QuestionDefaults,
+  type QuestionPlan,
+  type RunAnswers,
+} from "@/commands/install/answers.ts";
 import { runInstallClaudeTarget } from "@/commands/install/claude.ts";
 import {
   devMarketplaceDir,
@@ -28,9 +41,12 @@ import { runInstallOpencodeTarget } from "@/commands/install/opencode.ts";
 import { runInstallPiTarget } from "@/commands/install/pi.ts";
 import {
   type AskedServiceChoice,
+  answersSummary,
   promptForMenubar,
+  promptForNewAgent,
   promptForServiceChoice,
   promptForTargets,
+  promptUseRecorded,
 } from "@/commands/install/prompt.ts";
 import {
   reconcileService,
@@ -45,14 +61,15 @@ import {
   targetLabel,
 } from "@/commands/install/targets.ts";
 import { createInstallUI, type InstallUI, isTerminal } from "@/commands/install/ui.ts";
+import { installAnswersFile } from "@/config/paths.ts";
 import { errorMessage } from "@/lib/types.ts";
 import { ensureRumdl, RUMDL_VERSION } from "@/plan/rumdl.ts";
 
-/** Injection seam for tests: override detection, the chooser, the service and
- * menubar questions, TTY-ness, each target runner, and — through ServiceStepDeps and
- * MenubarStepDeps — the supervisor and the menubar agent, to assert
- * selection and dispatch without touching a real config dir, the `claude` or `pi` CLI,
- * launchd, or a terminal. */
+/** Injection seam for tests: override detection, the chooser, the service and menubar
+ * questions, the saved-answers and new-agent questions, the answers store, TTY-ness, each
+ * target runner, and — through ServiceStepDeps and MenubarStepDeps — the supervisor and
+ * the menubar agent, to assert selection and dispatch without touching a real config dir,
+ * the `claude` or `pi` CLI, launchd, or a terminal. */
 export interface InstallDeps extends ServiceStepDeps, MenubarStepDeps {
   /** A runner returns false to report "this target failed" (it has already said why);
    * returning nothing means it got through. */
@@ -60,9 +77,12 @@ export interface InstallDeps extends ServiceStepDeps, MenubarStepDeps {
   runClaude?: (opts: TargetOpts, deps: { ui: InstallUI }) => unknown;
   runPi?: (opts: TargetOpts, deps: { ui: InstallUI }) => unknown;
   detect?: () => InstallTarget[];
-  prompt?: (detected: InstallTarget[]) => Promise<InstallTarget[] | null>;
-  promptService?: () => Promise<AskedServiceChoice | null>;
-  promptMenubar?: () => Promise<boolean | null>;
+  prompt?: (detected: InstallTarget[], checked: InstallTarget[]) => Promise<InstallTarget[] | null>;
+  promptService?: (initial: AskedServiceChoice | undefined) => Promise<AskedServiceChoice | null>;
+  promptMenubar?: (initial: boolean) => Promise<boolean | null>;
+  promptUseRecorded?: () => Promise<boolean | null>;
+  promptNewAgent?: (target: InstallTarget) => Promise<boolean | null>;
+  answers?: AnswersStore;
   isInteractive?: () => boolean;
   /** Narrowed to what the step reports — the real `ensureRumdl` satisfies it, and a test
    * can describe an outcome without the config path it never reads. */
@@ -103,8 +123,9 @@ export function installExitCode(outcome: InstallOutcome): number {
 
 /** Run the install command: resolve the targets (the chooser or detection) and the service
  * and menubar choices (the questions, or the machine as found), then dispatch to each
- * target. Reports every problem through `ui` and returns how the run ended — never
- * throws, and never writes `process.exitCode` itself. */
+ * target. An interactive install offers the saved answers first and saves its answers
+ * once it finishes. Reports every problem through `ui` and returns how the run ended —
+ * never throws, and never writes `process.exitCode` itself. */
 export async function runInstallSubcommand(
   opts: {
     uninstall: boolean;
@@ -126,12 +147,10 @@ export async function runInstallSubcommand(
     local = resolved;
   }
 
-  const targets = await selectTargets(opts, deps, ui);
-  if (targets === null) return "ok";
-  const choice = await selectServiceChoice(opts, deps, ui);
-  if (choice === null) return "ok";
-  const menubarChoice = await selectMenubarChoice(opts, deps, ui);
-  if (menubarChoice === null) return "ok";
+  const answers = deps.answers ?? createAnswersStore(installAnswersFile());
+  const selection = await selectAnswers(opts, deps, answers, ui);
+  if (selection === null) return "ok";
+  const { targets, choice, menubarChoice } = selection;
 
   const runOpencode = deps.runOpencode ?? runInstallOpencodeTarget;
   const runClaude = deps.runClaude ?? runInstallClaudeTarget;
@@ -199,6 +218,7 @@ export async function runInstallSubcommand(
     );
   }
   if (local && !opts.dryRun) await prewarmStep(local.repoDir, deps, ui);
+  if (selection.record) await saveAnswers(selection.record, answers, ui);
   ui.outro(closingLine(targets, opts, local !== undefined));
   return "ok";
 }
@@ -309,68 +329,129 @@ function closingLine(
   return `caret${local ? " (local build)" : ""} is installed in ${names}.${reload}${restart}${piReload}`;
 }
 
-/** Resolve which agents to act on. `null` means "do nothing" — the user cancelled the
- * chooser.
+/** What the run acts on, and the answers to save once it finishes (absent when nobody
+ * was asked). */
+interface Selection {
+  targets: InstallTarget[];
+  choice: ServiceChoice;
+  menubarChoice: MenubarChoice;
+  record?: InstallAnswers;
+}
+
+/** Resolve the targets, service choice, and menubar choice. `null` means "do nothing" —
+ * the user cancelled a question.
  *
  * An uninstall takes every registry target and asks nothing: residency is a single
  * machine-wide service, so removing caret from one agent while leaving it in another
- * would leave that agent's caret non-resident. The install prompt is skipped whenever it
+ * would leave that agent's caret non-resident. The questions are skipped whenever they
  * can't be answered (no TTY) or shouldn't be asked: `--dry-run` previews the detected
- * agents instead of asking about a run that changes nothing. */
-async function selectTargets(
+ * agents instead of asking about a run that changes nothing. Only a run that asks reads
+ * the recorded answers. */
+async function selectAnswers(
   opts: { uninstall: boolean; dryRun: boolean },
   deps: InstallDeps,
+  store: AnswersStore,
   ui: InstallUI,
-): Promise<InstallTarget[] | null> {
-  if (opts.uninstall) return [...INSTALL_TARGET_IDS];
-
-  const detected = (deps.detect ?? detectTargets)();
-  const isInteractive = deps.isInteractive ?? isTerminal;
-  if (isInteractive() && !opts.dryRun) {
-    const chosen = await (deps.prompt ?? promptForTargets)(detected);
-    if (chosen === null) {
-      ui.cancel("Cancelled — nothing was changed.");
-      return null;
-    }
-    return chosen;
+): Promise<Selection | null> {
+  if (opts.uninstall) {
+    return { targets: [...INSTALL_TARGET_IDS], choice: "as-found", menubarChoice: "as-found" };
   }
 
-  // Non-interactive: act on everything detected, defaulting to Claude Code when nothing
-  // was. Say which, so a log explains the choice nobody was there to make.
+  const detected = (deps.detect ?? detectTargets)();
+  if (opts.dryRun || !(deps.isInteractive ?? isTerminal)()) {
+    return { targets: unaskedTargets(detected, ui), choice: "as-found", menubarChoice: "as-found" };
+  }
+
+  const recorded = store.read();
+  const menubarAvailable = deps.menubar !== undefined;
+  const plan = planQuestions({ recorded, detected, menubarAvailable });
+  const runAnswers = await askQuestions(plan, { recorded, detected, menubarAvailable }, deps, ui);
+  if (runAnswers === null) {
+    ui.cancel("Cancelled — nothing was changed.");
+    return null;
+  }
+
+  const record = nextAnswers(recorded, runAnswers);
+  return { ...installFrom(record, menubarAvailable), record };
+}
+
+/** Act on everything detected, defaulting to Claude Code when nothing was. Says which, so
+ * a log explains the choice nobody was there to make. */
+function unaskedTargets(detected: InstallTarget[], ui: InstallUI): InstallTarget[] {
   const targets: InstallTarget[] = detected.length > 0 ? detected : ["claude"];
   const names = targets.map(targetLabel).join(", ");
   ui.info(detected.length > 0 ? `Detected ${names}.` : `No agent detected — using ${names}.`);
   return targets;
 }
 
-/** Ask what the install does about the caret service. `null` means "do nothing" — the user
- * cancelled. Asked under the same conditions as the chooser, and never on an uninstall,
- * which removes the service regardless; an install nobody can ask leaves it as found. */
-async function selectServiceChoice(
-  opts: { uninstall: boolean; dryRun: boolean },
-  deps: InstallDeps,
-  ui: InstallUI,
-): Promise<ServiceChoice | null> {
-  const isInteractive = deps.isInteractive ?? isTerminal;
-  if (opts.uninstall || opts.dryRun || !isInteractive()) return "as-found";
-  const choice = await (deps.promptService ?? promptForServiceChoice)();
-  if (choice === null) ui.cancel("Cancelled — nothing was changed.");
-  return choice;
+interface AskContext {
+  recorded: InstallAnswers | undefined;
+  detected: InstallTarget[];
+  menubarAvailable: boolean;
 }
 
-/** Ask whether to show the menubar app, under the service question's conditions, and
- * only where there is an app to show. `null` means the user cancelled. */
-async function selectMenubarChoice(
-  opts: { uninstall: boolean; dryRun: boolean },
+/** Ask what `plan` calls for: confirm a record (then only what it lacks), or the three
+ * questions. `null` means the user cancelled. */
+async function askQuestions(
+  plan: QuestionPlan,
+  ctx: AskContext,
   deps: InstallDeps,
   ui: InstallUI,
-): Promise<MenubarChoice | null> {
-  const isInteractive = deps.isInteractive ?? isTerminal;
-  if (!deps.menubar || opts.uninstall || opts.dryRun || !isInteractive()) return "as-found";
-  const answer = await (deps.promptMenubar ?? promptForMenubar)();
-  if (answer === null) {
-    ui.cancel("Cancelled — nothing was changed.");
-    return null;
+): Promise<RunAnswers | null> {
+  if (plan.kind === "ask-all") return askAll(plan.defaults, ctx, deps);
+
+  ui.note(answersSummary(plan.recorded, ctx.menubarAvailable), "Saved settings");
+  const useRecorded = await (deps.promptUseRecorded ?? promptUseRecorded)();
+  if (useRecorded === null) return null;
+  return useRecorded ? askMissing(plan, deps) : askAll(plan.defaults, ctx, deps);
+}
+
+/** After a yes: ask about each detected agent the record never answered, then the menu
+ * bar question where it was never asked. */
+async function askMissing(
+  plan: Extract<QuestionPlan, { kind: "confirm" }>,
+  deps: InstallDeps,
+): Promise<RunAnswers | null> {
+  const agents: RunAnswers["agents"] = {};
+  for (const target of plan.missing.agents) {
+    const answer = await (deps.promptNewAgent ?? promptForNewAgent)(target);
+    if (answer === null) return null;
+    agents[target] = answer;
   }
-  return answer ? "yes" : "no";
+
+  if (!plan.missing.menubar) return { agents, service: plan.recorded.service };
+  const menubar = await (deps.promptMenubar ?? promptForMenubar)(true);
+  if (menubar === null) return null;
+  return { agents, service: plan.recorded.service, menubar };
+}
+
+/** The chooser, the service question, and — where there is an app — the menubar
+ * question, each opening on `defaults`. */
+async function askAll(
+  defaults: QuestionDefaults,
+  { recorded, detected, menubarAvailable }: AskContext,
+  deps: InstallDeps,
+): Promise<RunAnswers | null> {
+  const chosen = await (deps.prompt ?? promptForTargets)(detected, defaults.agents);
+  if (chosen === null) return null;
+  const service = await (deps.promptService ?? promptForServiceChoice)(defaults.service);
+  if (service === null) return null;
+
+  const agents = chooserAnswers(recorded, detected, chosen);
+  if (!menubarAvailable) return { agents, service };
+  const menubar = await (deps.promptMenubar ?? promptForMenubar)(defaults.menubar);
+  if (menubar === null) return null;
+  return { agents, service, menubar };
+}
+
+/** Save the answers for the next install. A failed write must not fail an install that
+ * worked, so it only warns. */
+async function saveAnswers(record: InstallAnswers, store: AnswersStore, ui: InstallUI) {
+  try {
+    await store.write(record);
+  } catch (e) {
+    ui.warn(
+      `Couldn't save these settings (${errorMessage(e)}), so the next install won't offer them.`,
+    );
+  }
 }

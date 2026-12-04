@@ -536,7 +536,7 @@ async function vacate(deps: VacateDeps): Promise<string | null> {
     if (isForeignWorld(h, deps.currentStateDir)) return FOREIGN_WORLD_ERROR;
     // Retiring it would only have its supervisor start another to fight for the port.
     if ((h.supervised ?? h.resident) === true) {
-      return "caret's service already serves the review UI — run `caret install` and answer \"I'll run it myself\" to serve it from a terminal instead";
+      return 'caret\'s service already serves the review UI — run `caret install`, answer "No" to "Use these settings?" if it asks, then "I\'ll run it myself" to serve it from a terminal instead';
     }
     if (deps.now() >= deadline) return "the caret daemon did not stop in time";
     // Once per instance: a draining daemon keeps answering until it lets the port go.

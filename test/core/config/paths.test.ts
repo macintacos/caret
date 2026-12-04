@@ -13,6 +13,7 @@ import {
   devConfigFile,
   ensureLogsDir,
   ensureStateDir,
+  installAnswersFile,
   logArchiveDir,
   logFile,
   logsDir,
@@ -45,6 +46,12 @@ test("daemonLock resolves under stateDir and honors XDG_STATE_HOME", () => {
 test("updateCheckFile resolves under stateDir", () => {
   withEnv({ XDG_STATE_HOME: "/tmp/caret-xdg-paths-test" }, () => {
     expect(updateCheckFile()).toBe(`${stateDir()}/update-check.json`);
+  });
+});
+
+test("installAnswersFile resolves under stateDir", () => {
+  withEnv({ XDG_STATE_HOME: "/tmp/caret-xdg-paths-test" }, () => {
+    expect(installAnswersFile()).toBe(`${stateDir()}/install-answers.json`);
   });
 });
 

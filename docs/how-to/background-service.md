@@ -5,7 +5,8 @@ won't stay up.*
 
 ## Keep caret running
 
-Answer **Keep it running** when `caret install` asks. The install registers a login
+Answer **Keep it running** when `caret install` asks; to change a saved answer, see
+[Change your answers](install.md#change-your-answers). The install registers a login
 service that starts the [background service](../reference/glossary.md#background-service)
 at login and keeps it up until told to stop. The
 [review page](../reference/glossary.md#review-page) is then up before any plan arrives.
