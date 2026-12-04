@@ -18,10 +18,12 @@ caret looks for each agent host it supports:
 - OpenCode, when `opencode` is on your PATH or an OpenCode config folder exists.
 - pi, when `pi` is on your PATH.
 
-At a terminal, it asks which to install into, with the ones it found already selected. Off
-a terminal, as in CI or a pipe, it doesn't ask: it installs into every agent host it
-found, or into Claude Code when it found none, and says which. `--dry-run` shows that
-choice without changing anything.
+At a terminal, it asks which to install into, with the ones it found already selected. A
+later install at a terminal offers your saved answers first (see
+[Change your answers](../how-to/install.md#change-your-answers)). Off a terminal, as in CI
+or a pipe, it doesn't ask: it installs into every agent host it found, or into Claude Code
+when it found none, and says which. `--dry-run` shows that choice without changing
+anything.
 
 `--uninstall` doesn't ask either. It removes caret from every agent host, and the
 background service with it. All your agent hosts share that one service, so `--uninstall`

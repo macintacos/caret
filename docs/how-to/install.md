@@ -44,6 +44,28 @@ Other pages write caret's commands as `caret <command>`, such as `caret doctor`.
 `caret` is not on your PATH, run `bunx --no-cache @macintacos/caret@latest <command>`
 instead.
 
+## Change your answers
+
+The install saves your answers in `~/.local/state/caret/install-answers.json`, or under
+`$XDG_STATE_HOME/caret` when that is set. The next install at a terminal shows them:
+
+```text
+Agents:    Claude Code, OpenCode
+Review UI: kept running
+Menu bar:  shown
+```
+
+It then asks **Use these settings?**, with **Yes** selected.
+
+- **Yes** installs with them. It then asks only about an agent host it found that you
+    haven't answered for, and whether to show caret in the menu bar if you never answered
+    that. An agent host you left unchecked isn't asked about again.
+- **No** asks all the questions, each starting from your saved answer. Answer **No** too
+    to stop installing into an agent host you have removed, and uncheck it.
+
+Off a terminal, under `--dry-run`, and with `--uninstall`, the install asks nothing and
+doesn't read the file.
+
 ## Finish setting up your agent host
 
 Restart each agent host so it picks caret up. In every agent host, `/caret demo` shows the
@@ -113,8 +135,9 @@ written.
 
 To keep caret from starting at login:
 
-1. Run the install and answer **I'll run it myself**. That removes the background service
-    if one is registered. caret still starts when your agent sends a plan.
+1. Run the install, answering **No** to **Use these settings?** if it asks, and answer
+    **I'll run it myself**. That removes the background service if one is registered.
+    caret still starts when your agent sends a plan.
 2. Whenever you want the review page up, run:
 
     ```sh
@@ -124,8 +147,9 @@ To keep caret from starting at login:
     The review page stays up at <http://caret.localhost:42718> until you stop the command
     with `ctrl+c`.
 
-To go back to starting at login, run the install again and answer **Keep it running**. To
-turn caret off entirely, see [Turn caret off](turn-off.md).
+To go back to starting at login, run the install again, answer **No** to
+**Use these settings?**, and answer **Keep it running**. To turn caret off entirely, see
+[Turn caret off](turn-off.md).
 
 ## Update caret
 
@@ -135,10 +159,11 @@ Run:
 bunx --no-cache @macintacos/caret@latest install --refresh
 ```
 
-The command asks the same questions as the install. It then takes the newest caret in each
-agent host you pick, replacing a cached or pinned OpenCode copy without asking. If you
-keep the background service running, the command restarts it. Restart each agent host
-afterward so it loads the new caret.
+The command shows your saved answers and asks **Use these settings?** (see
+[Change your answers](#change-your-answers)). It then takes the newest caret in each agent
+host you pick, replacing a cached or pinned OpenCode copy without asking. If you keep the
+background service running, the command restarts it. Restart each agent host afterward so
+it loads the new caret.
 
 To update one agent host by hand:
 
