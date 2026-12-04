@@ -3,6 +3,25 @@
 Every caret release, newest first, as its
 [GitHub Release](https://github.com/macintacos/caret/releases) describes it.
 
+## v1.11.2
+
+Released 2026-12-04 ·
+[GitHub release](https://github.com/macintacos/caret/releases/tag/v1.11.2)
+
+caret 1.11.2 makes `caret install` remember your answers: the next interactive install,
+plain or `--refresh`, shows what you chose last time and asks once whether to reuse it.
+
+### Added
+
+- A finished interactive `caret install` saves its answers, and the next one, plain or
+    `--refresh`, shows them as an `Agents:` / `Review UI:` / `Menu bar:` summary and asks
+    **Use these settings?** Yes installs with them and asks only what they lack, such as a
+    newly found agent host. No asks every question, each starting from your saved answer.
+    Runs off a terminal, under `--dry-run`, or with `--uninstall` never read the saved
+    answers.
+
+**Full Changelog**: https://github.com/macintacos/caret/compare/v1.11.1...v1.11.2
+
 ## v1.11.1
 
 Released 2026-11-19 ·
