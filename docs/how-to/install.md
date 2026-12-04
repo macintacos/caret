@@ -46,8 +46,9 @@ instead.
 
 ## Change your answers
 
-The install saves your answers in `~/.local/state/caret/install-answers.json`, or under
-`$XDG_STATE_HOME/caret` when that is set. The next install at a terminal shows them:
+A finished install at a terminal saves your answers in
+`~/.local/state/caret/install-answers.json`, or under `$XDG_STATE_HOME/caret` when that is
+set. The next install at a terminal shows them:
 
 ```text
 Agents:    Claude Code, OpenCode
@@ -64,7 +65,7 @@ It then asks **Use these settings?**, with **Yes** selected.
     to stop installing into an agent host you have removed, and uncheck it.
 
 Off a terminal, under `--dry-run`, and with `--uninstall`, the install asks nothing and
-doesn't read the file.
+doesn't read or change the file.
 
 ## Finish setting up your agent host
 
@@ -159,7 +160,7 @@ Run:
 bunx --no-cache @macintacos/caret@latest install --refresh
 ```
 
-The command shows your saved answers and asks **Use these settings?** (see
+If you have saved answers, the command shows them and asks **Use these settings?** (see
 [Change your answers](#change-your-answers)). It then takes the newest caret in each agent
 host you pick, replacing a cached or pinned OpenCode copy without asking. If you keep the
 background service running, the command restarts it. Restart each agent host afterward so
@@ -232,7 +233,8 @@ bunx --no-cache @macintacos/caret@latest install --uninstall
 
 The command removes caret from every agent host, along with the background service, the
 [menubar app](menubar.md), and the copies of caret it installed under
-`~/.local/state/caret/`. It keeps your settings and your reviews.
+`~/.local/state/caret/`. It keeps your settings, your reviews, and your saved install
+answers.
 
 In Claude Code, it uninstalls the `caret@caret` plugin but leaves the `macintacos/caret`
 marketplace registered. To remove that too, run `claude plugin marketplace remove caret`.

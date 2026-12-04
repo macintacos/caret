@@ -1,9 +1,10 @@
 // The questions `caret install` asks, and the copy that describes what they are about:
-// the agent chooser, whether caret keeps the review UI running, the summary of recorded
-// answers with its "Use these settings?" confirm, the confirm for an agent those answers
-// never covered, and the confirm a stale OpenCode raises. The line naming the version gap is the adapter's (upgrade.ts); what
-// this module adds is the remedy the question offers, so the prompt and the check
-// describe the gap itself the same way.
+// the agent chooser, whether caret keeps the review UI running, whether to show caret in
+// the menu bar, the summary of recorded answers with its "Use these settings?" confirm,
+// the confirm for an agent those answers never covered, and the confirm a stale OpenCode
+// raises. The line naming the version gap is the adapter's (upgrade.ts); what this module
+// adds is the remedy the question offers, so the prompt and the check describe the gap
+// itself the same way.
 //
 // @clack/prompts is loaded through a dynamic import so only these paths pay for it —
 // src/cli.ts is the review hook's entrypoint on every plan, and install is the one
@@ -26,9 +27,10 @@ export function chooserOptions(
   }));
 }
 
-/** Ask which agents to install into, with the detected ones pre-checked. Returns the
- * chosen targets, or null when the user cancels (Ctrl-C / Esc) — the caller then does
- * nothing. Only an install asks: an uninstall removes caret from every agent. */
+/** Ask which agents to install into, with `checked` pre-checked: the detected ones,
+ * unless the caller opens on saved answers. Returns the chosen targets, or null when the
+ * user cancels (Ctrl-C / Esc) — the caller then does nothing. Only an install asks: an
+ * uninstall removes caret from every agent. */
 export async function promptForTargets(
   detected: InstallTarget[],
   checked: InstallTarget[] = detected,

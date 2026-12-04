@@ -18,7 +18,7 @@ import {
   runInstallSubcommand,
 } from "@/commands/install/index.ts";
 import { installLauncher, prodLauncherRoot } from "@/commands/install/launcher.ts";
-import { type AskedServiceChoice, answersSummary } from "@/commands/install/prompt.ts";
+import { answersSummary } from "@/commands/install/prompt.ts";
 import { INSTALL_TARGET_IDS, type InstallTarget } from "@/commands/install/targets.ts";
 import { recordingUI, silentUI } from "@/commands/install/ui.ts";
 import { ownedRootsDir, stateDir } from "@/config/paths.ts";
@@ -332,12 +332,7 @@ describe("the menubar question", () => {
       },
       service: fakeServiceTarget({ calls }).target,
       installLauncher: () => ({ unpinned: false }),
-      menubar: createMenubarAgent({
-        launchctl: launchctl.launchctl,
-        uid: 501,
-        launchAgentsDir: agents,
-      }),
-      packageRoot: () => pkg,
+      ...fakeMenubar(agents, pkg, launchctl),
     };
   }
 
@@ -759,47 +754,65 @@ describe("recorded answers", () => {
     return { store, written };
   }
 
-  /** A TTY run whose every question and runner is recorded into `calls`. Prompt entries
-   * carry their arguments. */
+  let agentsDir: string;
+  let pkgDir: string;
+
+  beforeEach(() => {
+    agentsDir = mkdtempSync(join(tmpdir(), "caret-install-answers-agents-"));
+    pkgDir = mkdtempSync(join(tmpdir(), "caret-install-answers-pkg-"));
+  });
+
+  afterEach(() => {
+    rmSync(agentsDir, { recursive: true, force: true });
+    rmSync(pkgDir, { recursive: true, force: true });
+  });
+
+  const withMenubar = () => fakeMenubar(agentsDir, pkgDir);
+
+  /** A TTY run, without a menubar app, whose every question, runner, and service call is
+   * recorded into `calls`. Prompt entries carry their arguments; every question answers
+   * yes, the chooser `claude`, the service "always-on". */
   function askedDeps(calls: string[], record?: InstallAnswers) {
     const { store, written } = memoryStore(calls, record);
     const notes: string[] = [];
     const cancels: string[] = [];
-    const deps = {
+    const warns: string[] = [];
+    const deps: InstallDeps = {
       ...recordingRunners(calls),
       detect: () => [...DETECTED],
       isInteractive: () => true,
       ensureRumdl: noRumdl,
-      service: fakeServiceTarget({ calls: [] }).target,
+      service: fakeServiceTarget({ calls }).target,
       installLauncher: () => ({ unpinned: false }),
       answers: store,
       ui: {
         ...silentUI,
-        note: (body: string) => void notes.push(body),
-        cancel: (m: string) => void cancels.push(m),
+        note: (body) => void notes.push(body),
+        cancel: (m) => void cancels.push(m),
+        warn: (m) => void warns.push(m),
       },
-      prompt: async (detected: InstallTarget[], checked: InstallTarget[]) => {
+      prompt: async (detected, checked) => {
         calls.push(`prompt:${detected}|${checked}`);
-        return ["claude"] as InstallTarget[];
+        return ["claude"];
       },
-      promptService: async (initial: AskedServiceChoice | undefined) => {
+      promptService: async (initial) => {
         calls.push(`service:${initial}`);
-        return "always-on" as AskedServiceChoice;
+        return "always-on";
       },
-      promptMenubar: async (initial: boolean) => {
+      promptMenubar: async (initial) => {
         calls.push(`menubar:${initial}`);
-        return null as boolean | null;
+        return true;
       },
       promptUseRecorded: async () => {
         calls.push("use");
-        return true as boolean | null;
+        return true;
       },
-      promptNewAgent: async (t: InstallTarget) => {
+      promptNewAgent: async (t) => {
         calls.push(`new:${t}`);
-        return true as boolean | null;
+        return true;
       },
     };
-    return { deps, written, notes, cancels };
+    return { deps, written, notes, cancels, warns };
   }
 
   const runnersOnly = (calls: string[]) =>
@@ -807,16 +820,13 @@ describe("recorded answers", () => {
 
   test("with no record, the three questions open on today's defaults and the answers are saved", async () => {
     const calls: string[] = [];
-    await runInstallSubcommand(PLAIN_INSTALL, { ...askedDeps(calls).deps, menubar: menubarStub() });
+    const { deps, written } = askedDeps(calls);
+    expect(await runInstallSubcommand(PLAIN_INSTALL, { ...deps, ...withMenubar() })).toBe("ok");
     expect(calls).toContain("prompt:claude,opencode|claude,opencode");
     expect(calls).toContain("service:undefined");
     expect(calls).toContain("menubar:true");
-
-    // Without the menubar app the run finishes, saving one answer per detected agent.
-    const saved = askedDeps([]);
-    expect(await runInstallSubcommand(PLAIN_INSTALL, saved.deps)).toBe("ok");
-    expect(saved.written).toEqual([
-      { agents: { claude: true, opencode: false }, service: "always-on" },
+    expect(written).toEqual([
+      { agents: { claude: true, opencode: false }, service: "always-on", menubar: true },
     ]);
   });
 
@@ -882,9 +892,16 @@ describe("recorded answers", () => {
   test("a yes asks the menubar question the record never answered", async () => {
     const calls: string[] = [];
     const { deps, notes } = askedDeps(calls, RECORD);
-    await runInstallSubcommand(PLAIN_INSTALL, { ...deps, menubar: menubarStub() });
+    await runInstallSubcommand(PLAIN_INSTALL, { ...deps, ...withMenubar() });
     expect(calls).toContain("menubar:true");
     expect(notes[0]).toBe(answersSummary(RECORD, true));
+  });
+
+  test("a yes to the menu bar question after a yes saves it and reaches the menubar step", async () => {
+    const { deps, written, warns } = askedDeps([], RECORD);
+    await runInstallSubcommand(PLAIN_INSTALL, { ...deps, ...withMenubar() });
+    expect(written[0]?.menubar).toBe(true);
+    expect(warns.some((w) => w.startsWith("No menubar app at"))).toBe(true);
   });
 
   test("without a menubar app, the summary has no menu bar line and nothing asks about it", async () => {
@@ -903,30 +920,38 @@ describe("recorded answers", () => {
       menubar: false,
     };
     const calls: string[] = [];
-    const asked = askedDeps(calls, record);
+    const { deps, written } = askedDeps(calls, record);
     await runInstallSubcommand(PLAIN_INSTALL, {
-      ...asked.deps,
-      menubar: menubarStub(),
+      ...deps,
+      ...withMenubar(),
       promptUseRecorded: async () => false,
     });
     // claude is unanswered and detected, so it opens checked beside the recorded opencode.
     expect(calls).toContain("prompt:claude,opencode|claude,opencode");
     expect(calls).toContain("service:run-yourself");
     expect(calls).toContain("menubar:false");
-
-    // Without the menubar app the run finishes, and the answers replace the record's.
-    const saved = askedDeps([], record);
-    await runInstallSubcommand(PLAIN_INSTALL, {
-      ...saved.deps,
-      promptUseRecorded: async () => false,
-    });
-    expect(saved.written).toEqual([
+    expect(written).toEqual([
       {
         agents: { claude: true, opencode: false, pi: false },
         service: "always-on",
-        menubar: false,
+        menubar: true,
       },
     ]);
+  });
+
+  test("a no that unchecks a recorded agent detection no longer finds skips and declines it", async () => {
+    const calls: string[] = [];
+    const { deps, written } = askedDeps(calls, {
+      agents: { claude: true, pi: true },
+      service: "always-on",
+    });
+    await runInstallSubcommand(PLAIN_INSTALL, {
+      ...deps,
+      detect: () => ["claude"],
+      promptUseRecorded: async () => false,
+    });
+    expect(runnersOnly(calls)).toEqual(["claude"]);
+    expect(written[0]?.agents).toEqual({ claude: true, pi: false });
   });
 
   test("--refresh with a yes refreshes every runner and restarts a kept-running service", async () => {
@@ -949,21 +974,22 @@ describe("recorded answers", () => {
     expect(service.calls).toContain("restart");
   });
 
-  test.each([
-    ["the confirm", RECORD, { promptUseRecorded: async () => null }],
+  const cancelMenubar = (): InstallDeps => ({ ...withMenubar(), promptMenubar: async () => null });
+  test.each<[string, InstallAnswers | undefined, () => InstallDeps]>([
+    ["the confirm", RECORD, () => ({ promptUseRecorded: async () => null })],
     [
       "a new agent",
       { agents: { claude: true }, service: "always-on" },
-      { promptNewAgent: async () => null },
+      () => ({ promptNewAgent: async () => null }),
     ],
-    ["the menubar question after a yes", RECORD, { menubar: menubarStub() }],
-    ["the chooser", undefined, { prompt: async () => null }],
-    ["the service question", undefined, { promptService: async () => null }],
-    ["the menubar question", undefined, { menubar: menubarStub() }],
-  ] as const)("cancelling %s installs and saves nothing", async (_l, record, over) => {
+    ["the menubar question after a yes", RECORD, cancelMenubar],
+    ["the chooser", undefined, () => ({ prompt: async () => null })],
+    ["the service question", undefined, () => ({ promptService: async () => null })],
+    ["the menubar question", undefined, cancelMenubar],
+  ])("cancelling %s installs and saves nothing", async (_l, record, over) => {
     const calls: string[] = [];
-    const { deps, cancels } = askedDeps(calls, record as InstallAnswers | undefined);
-    const outcome = await runInstallSubcommand(PLAIN_INSTALL, { ...deps, ...over });
+    const { deps, cancels } = askedDeps(calls, record);
+    const outcome = await runInstallSubcommand(PLAIN_INSTALL, { ...deps, ...over() });
     expect(outcome).toBe("ok");
     expect(runnersOnly(calls)).toEqual([]);
     expect(calls).not.toContain("write");
@@ -1003,7 +1029,9 @@ describe("recorded answers", () => {
       answers: { read: () => RECORD, write: () => Promise.reject(new Error("disk full")) },
     });
     expect(outcome).toBe("ok");
-    expect(ui.events.some((e) => e.startsWith("warn:") && e.includes("disk full"))).toBe(true);
+    expect(ui.events).toContain(
+      "warn:Couldn't save these settings (disk full), so the next install won't offer them.",
+    );
   });
 
   test("without an injected store, a finished install is offered back on the next run", async () => {
@@ -1017,8 +1045,11 @@ describe("recorded answers", () => {
   });
 });
 
-/** Just enough of a menubar agent for the question to apply; every test using it stops
- * at that question, before the menubar step runs. */
-function menubarStub(): InstallDeps["menubar"] {
-  return {} as InstallDeps["menubar"];
+/** A real menubar agent over a fake launchctl, with an app-less package root, so the
+ * menubar step runs and warns that there is no app. */
+function fakeMenubar(launchAgentsDir: string, pkgDir: string, launchctl = fakeLaunchctl()) {
+  return {
+    menubar: createMenubarAgent({ launchctl: launchctl.launchctl, uid: 501, launchAgentsDir }),
+    packageRoot: () => pkgDir,
+  };
 }

@@ -128,7 +128,7 @@ export async function reconcileMenubar(
     ui.info(
       outcome === "deferred"
         ? "Refreshed the caret menubar app — it stays quit until your next login."
-        : 'The caret menubar app is in the menu bar and starts at login.\nTo remove it, run `caret install` and answer "No".',
+        : 'The caret menubar app is in the menu bar and starts at login.\nTo remove it, run `caret install`, answer "No" to "Use these settings?"\nif it asks, then "No" to the menu bar question.',
     );
   });
 }

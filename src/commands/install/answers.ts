@@ -27,9 +27,11 @@ export type InstallAnswers = z.infer<typeof InstallAnswersSchema>;
 export interface AnswersStore {
   /** The recorded answers, or undefined when the file is missing, unreadable, or invalid. */
   read(): InstallAnswers | undefined;
+  /** Rejects on any failure; the caller decides what a failed save means. */
   write(answers: InstallAnswers): Promise<void>;
 }
 
+/** The answers record at `path`. No write queue: a CLI run writes once. */
 export function createAnswersStore(path: string): AnswersStore {
   return {
     read() {
@@ -67,6 +69,9 @@ export type QuestionPlan =
       defaults: QuestionDefaults;
     };
 
+/** Which questions an interactive install asks: all three when nothing is recorded,
+ * otherwise a confirm of the record, with what to ask after a yes (`missing`) and what the
+ * three questions open on after a no (`defaults`). */
 export function planQuestions({
   recorded,
   detected,
@@ -94,21 +99,28 @@ export function planQuestions({
   };
 }
 
-/** One answer per agent in `asked`: whether the user chose it. */
-export function agentAnswers(
-  asked: Iterable<InstallTarget>,
-  chosen: readonly InstallTarget[],
-): Partial<Record<InstallTarget, boolean>> {
-  const answers: Partial<Record<InstallTarget, boolean>> = {};
-  for (const t of asked) answers[t] = chosen.includes(t);
-  return answers;
-}
-
 /** What one interactive run answered; `menubar` absent when this run did not ask. */
 export interface RunAnswers {
   agents: Partial<Record<InstallTarget, boolean>>;
   service: InstallAnswers["service"];
   menubar?: boolean;
+}
+
+/** This run's agent answers after the chooser: one for every agent detected, chosen, or
+ * answered before, so an agent left unchecked is not asked about again while one
+ * installed later still is. */
+export function chooserAnswers(
+  recorded: InstallAnswers | undefined,
+  detected: readonly InstallTarget[],
+  chosen: readonly InstallTarget[],
+): RunAnswers["agents"] {
+  const answers: RunAnswers["agents"] = {};
+  for (const t of INSTALL_TARGET_IDS) {
+    if (recorded?.agents[t] !== undefined || detected.includes(t) || chosen.includes(t)) {
+      answers[t] = chosen.includes(t);
+    }
+  }
+  return answers;
 }
 
 /** The record to save: this run's answers over the previous record's. Omits `menubar`
@@ -122,7 +134,8 @@ export function nextAnswers(previous: InstallAnswers | undefined, run: RunAnswer
   };
 }
 
-/** What the install acts on, from a record. */
+/** What the install acts on, from a record. Targets come in registry order, so a yes and
+ * the same three answers dispatch alike, whatever order the chooser returned. */
 export function installFrom(
   answers: InstallAnswers,
   menubarAvailable: boolean,

@@ -1,7 +1,7 @@
-// The copy install owns: the chooser's rows and the upgrade question's wording. The
-// multiselect and confirm calls themselves are clack's; what caret owns is which rows it
-// offers, how it marks the agents detected on this machine, and what a stale OpenCode is
-// told about the version gap.
+// The questions install asks and the copy around them: the chooser's rows, the upgrade,
+// menu bar, saved-settings and new-agent questions, and the saved-settings summary. The
+// multiselect and confirm calls themselves are clack's; what caret owns is what each
+// question asks, what it defaults to, and how a cancel reads.
 
 import { describe, expect, test } from "bun:test";
 
@@ -75,21 +75,21 @@ test("the confirm is asked the verdict's question, and its answer is passed thro
   ).toBe(true);
 });
 
-describe("the menubar question", () => {
-  function recordingConfirm(answer: unknown = true) {
-    const asked: { message: string; initialValue?: boolean }[] = [];
-    return {
-      asked,
-      clack: {
-        confirm: async (o: { message: string; initialValue?: boolean }) => {
-          asked.push(o);
-          return answer;
-        },
-        isCancel: (v: unknown) => typeof v === "symbol",
+function recordingConfirm(answer: unknown = true) {
+  const asked: { message: string; initialValue?: boolean }[] = [];
+  return {
+    asked,
+    clack: {
+      confirm: async (o: { message: string; initialValue?: boolean }) => {
+        asked.push(o);
+        return answer;
       },
-    };
-  }
+      isCancel: (v: unknown) => typeof v === "symbol",
+    },
+  };
+}
 
+describe("the menubar question", () => {
   test("defaults to yes", async () => {
     const { asked, clack } = recordingConfirm();
     await promptForMenubar(undefined, clack);
@@ -114,49 +114,28 @@ describe("the menubar question", () => {
 });
 
 describe("the recorded-settings question", () => {
-  const cancelled = Symbol("cancel");
-  const asked: { message: string; initialValue?: boolean }[] = [];
-  const answering = (answer: unknown) => ({
-    confirm: async (o: { message: string; initialValue?: boolean }) => {
-      asked.push(o);
-      return answer;
-    },
-    isCancel: (v: unknown) => v === cancelled,
-  });
-
   test("asks to use the recorded settings, defaulting to yes", async () => {
-    expect(await promptUseRecorded(answering(true))).toBe(true);
-    expect(asked.at(-1)).toEqual({ message: "Use these settings?", initialValue: true });
+    const { asked, clack } = recordingConfirm(true);
+    expect(await promptUseRecorded(clack)).toBe(true);
+    expect(asked).toEqual([{ message: "Use these settings?", initialValue: true }]);
   });
 
   test("no answers false and a cancel answers null", async () => {
-    expect(await promptUseRecorded(answering(false))).toBe(false);
-    expect(await promptUseRecorded(answering(cancelled))).toBeNull();
+    expect(await promptUseRecorded(recordingConfirm(false).clack)).toBe(false);
+    expect(await promptUseRecorded(recordingConfirm(Symbol("cancel")).clack)).toBeNull();
   });
 });
 
 describe("the new-agent question", () => {
-  const cancelled = Symbol("cancel");
-
   test("names the agent and defaults to yes", async () => {
-    const asked: { message: string; initialValue?: boolean }[] = [];
-    const answer = await promptForNewAgent("pi", {
-      confirm: async (o) => {
-        asked.push(o);
-        return true;
-      },
-      isCancel: () => false,
-    });
-    expect(answer).toBe(true);
+    const { asked, clack } = recordingConfirm(true);
+    expect(await promptForNewAgent("pi", clack)).toBe(true);
     expect(asked[0]?.message).toContain("pi");
     expect(asked[0]?.initialValue).toBe(true);
   });
 
   test("a cancel answers null", async () => {
-    const answer = await promptForNewAgent("pi", {
-      confirm: async () => cancelled,
-      isCancel: (v) => v === cancelled,
-    });
+    const answer = await promptForNewAgent("pi", recordingConfirm(Symbol("cancel")).clack);
     expect(answer).toBeNull();
   });
 });

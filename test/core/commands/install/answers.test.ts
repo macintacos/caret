@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 
 import {
   type AnswersStore,
-  agentAnswers,
+  chooserAnswers,
   createAnswersStore,
   type InstallAnswers,
   installFrom,
@@ -18,6 +18,7 @@ import {
   type QuestionInput,
   type QuestionPlan,
 } from "@/commands/install/answers.ts";
+import type { InstallTarget } from "@/commands/install/targets.ts";
 
 let tmp: string;
 beforeEach(async () => {
@@ -133,9 +134,23 @@ test.each([
 
 // --- the merge -------------------------------------------------------------------
 
-test("agentAnswers answers each asked agent by whether it was chosen", () => {
-  expect(agentAnswers(["claude", "pi", "claude"], ["claude"])).toEqual({ claude: true, pi: false });
-});
+test.each([
+  ["a detected agent left unchecked answers false", undefined, ["pi"], [], { pi: false }],
+  [
+    "a recorded agent neither detected nor chosen answers false",
+    { agents: { pi: true }, service: "always-on" },
+    [],
+    [],
+    { pi: false },
+  ],
+  ["a chosen agent answers true", undefined, [], ["claude"], { claude: true }],
+  ["an agent neither detected, recorded, nor chosen has no answer", undefined, [], [], {}],
+] satisfies [string, InstallAnswers | undefined, InstallTarget[], InstallTarget[], object][])(
+  "chooserAnswers: %s",
+  (_l, recorded, detected, chosen, expected) => {
+    expect(chooserAnswers(recorded, detected, chosen)).toEqual(expected);
+  },
+);
 
 test("nextAnswers overlays this run on the previous record, keeping what it did not ask", () => {
   expect(

@@ -313,7 +313,8 @@ export async function reconcileService(
       // Only a cycle makes the prediction the serving caret; "ready" alone doesn't.
       cycles && nextRoot && `It starts caret ${nextRoot.version} from ${nextRoot.root}.`,
       `It's listed in ${visibleIn}.`,
-      `To turn it off, run \`caret install\` and answer "I'll run it myself".`,
+      `To turn it off, run \`caret install\`, answer "No" to "Use these settings?"`,
+      `if it asks, then "I'll run it myself".`,
       visibleToggleCaveat,
     ];
     ui.info(announcement.filter(Boolean).join("\n"));

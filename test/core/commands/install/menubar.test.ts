@@ -61,7 +61,7 @@ function writeBundle(bytes: string): void {
 }
 
 const LOGIN_LINE =
-  'info:The caret menubar app is in the menu bar and starts at login.\nTo remove it, run `caret install` and answer "No".';
+  'info:The caret menubar app is in the menu bar and starts at login.\nTo remove it, run `caret install`, answer "No" to "Use these settings?"\nif it asks, then "No" to the menu bar question.';
 const QUIT_LINE = "info:Refreshed the caret menubar app — it stays quit until your next login.";
 
 function deps(withAgent = true) {
@@ -128,6 +128,13 @@ describe("reconcileMenubar", () => {
     );
     expect(fake.subcommands()).toEqual(["print", "bootout", "print", "bootstrap"]);
     expect(events).toEqual([LOGIN_LINE]);
+  });
+
+  test("the login message fits an 80-column terminal line by line", async () => {
+    state = "not running";
+    const [message = ""] = await run("yes");
+    const lines = message.replace(/^info:/, "").split("\n");
+    expect(lines.filter((l) => l.length > 77)).toEqual([]);
   });
 
   test("a changed bundle lands under a new id, reloads, and prunes the old copy", async () => {

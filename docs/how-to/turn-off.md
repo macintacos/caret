@@ -37,7 +37,8 @@ itself once it finds no caret installed anywhere, its own copies included.
 `--uninstall` also removes the [menubar app](menubar.md) and the macOS file that starts it
 at login. So does the launcher when it cleans up on its own.
 
-To remove only the menubar app, run `caret install` and answer **No** to its question (see
+To remove only the menubar app, run `caret install`, answer **No** to
+**Use these settings?** if it asks, then **No** to the menu bar question (see
 [Show caret in the menu bar](menubar.md#remove-the-app) and
 [Change your answers](install.md#change-your-answers)).
 

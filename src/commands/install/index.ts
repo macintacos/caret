@@ -6,15 +6,15 @@
 // asked whether caret keeps the review UI running and, on macOS 13 or later, whether to
 // show caret in the menu bar; without one, the service and the menubar app are left as
 // found. Where an earlier interactive install finished, the TTY is first offered its saved
-// answers, and a finished interactive install saves its own. Every install ends by acquiring the rumdl plan formatter: it is part of a
-// working caret, not a step anyone can skip or forget. `--uninstall` is machine-wide — it
-// removes caret from every agent in the registry, with the service and the menubar app,
-// since the residency it tears down alongside them is one per machine. Neither it nor
-// `--dry-run` acquires rumdl.
+// answers, and a finished interactive install saves its own. Every install ends by
+// acquiring the rumdl plan formatter: it is part of a working caret, not a step anyone can
+// skip or forget. `--uninstall` is machine-wide — it removes caret from every agent in the
+// registry, with the service and the menubar app, since the residency it tears down
+// alongside them is one per machine. Neither it nor `--dry-run` acquires rumdl.
 
 import {
   type AnswersStore,
-  agentAnswers,
+  chooserAnswers,
   createAnswersStore,
   type InstallAnswers,
   installFrom,
@@ -65,11 +65,11 @@ import { installAnswersFile } from "@/config/paths.ts";
 import { errorMessage } from "@/lib/types.ts";
 import { ensureRumdl, RUMDL_VERSION } from "@/plan/rumdl.ts";
 
-/** Injection seam for tests: override detection, the chooser, the service and
- * menubar questions, TTY-ness, each target runner, and — through ServiceStepDeps and
- * MenubarStepDeps — the supervisor and the menubar agent, to assert
- * selection and dispatch without touching a real config dir, the `claude` or `pi` CLI,
- * launchd, or a terminal. */
+/** Injection seam for tests: override detection, the chooser, the service and menubar
+ * questions, the saved-answers and new-agent questions, the answers store, TTY-ness, each
+ * target runner, and — through ServiceStepDeps and MenubarStepDeps — the supervisor and
+ * the menubar agent, to assert selection and dispatch without touching a real config dir,
+ * the `claude` or `pi` CLI, launchd, or a terminal. */
 export interface InstallDeps extends ServiceStepDeps, MenubarStepDeps {
   /** A runner returns false to report "this target failed" (it has already said why);
    * returning nothing means it got through. */
@@ -122,10 +122,10 @@ export function installExitCode(outcome: InstallOutcome): number {
 }
 
 /** Run the install command: resolve the targets (the chooser or detection) and the service
- * and menubar choices (the saved answers or the questions, or the machine as found), then
- * dispatch to each target. An interactive install offers the saved answers first and saves
- * its answers once it finishes. Reports every problem through `ui` and returns how the run ended — never
- * throws, and never writes `process.exitCode` itself. */
+ * and menubar choices (the questions, or the machine as found), then dispatch to each
+ * target. An interactive install offers the saved answers first and saves its answers
+ * once it finishes. Reports every problem through `ui` and returns how the run ended —
+ * never throws, and never writes `process.exitCode` itself. */
 export async function runInstallSubcommand(
   opts: {
     uninstall: boolean;
@@ -365,7 +365,7 @@ async function selectAnswers(
   const recorded = store.read();
   const menubarAvailable = deps.menubar !== undefined;
   const plan = planQuestions({ recorded, detected, menubarAvailable });
-  const run = await askQuestions(plan, { detected, menubarAvailable }, deps, ui);
+  const run = await askQuestions(plan, { recorded, detected, menubarAvailable }, deps, ui);
   if (run === null) {
     ui.cancel("Cancelled — nothing was changed.");
     return null;
@@ -385,6 +385,7 @@ function unaskedTargets(detected: InstallTarget[], ui: InstallUI): InstallTarget
 }
 
 interface AskContext {
+  recorded: InstallAnswers | undefined;
   detected: InstallTarget[];
   menubarAvailable: boolean;
 }
@@ -397,12 +398,12 @@ async function askQuestions(
   deps: InstallDeps,
   ui: InstallUI,
 ): Promise<RunAnswers | null> {
-  if (plan.kind === "ask-all") return askAll(plan.defaults, undefined, ctx, deps);
+  if (plan.kind === "ask-all") return askAll(plan.defaults, ctx, deps);
 
   ui.note(answersSummary(plan.recorded, ctx.menubarAvailable), "Saved settings");
   const useRecorded = await (deps.promptUseRecorded ?? promptUseRecorded)();
   if (useRecorded === null) return null;
-  return useRecorded ? askMissing(plan, deps) : askAll(plan.defaults, plan.recorded, ctx, deps);
+  return useRecorded ? askMissing(plan, deps) : askAll(plan.defaults, ctx, deps);
 }
 
 /** After a yes: ask about each detected agent the record never answered, then the menu
@@ -428,8 +429,7 @@ async function askMissing(
  * question, each opening on `defaults`. */
 async function askAll(
   defaults: QuestionDefaults,
-  recorded: InstallAnswers | undefined,
-  { detected, menubarAvailable }: AskContext,
+  { recorded, detected, menubarAvailable }: AskContext,
   deps: InstallDeps,
 ): Promise<RunAnswers | null> {
   const chosen = await (deps.prompt ?? promptForTargets)(detected, defaults.agents);
@@ -437,14 +437,7 @@ async function askAll(
   const service = await (deps.promptService ?? promptForServiceChoice)(defaults.service);
   if (service === null) return null;
 
-  // Every agent detected, chosen, or answered before carries an answer, so an agent left
-  // unchecked is not asked about again, while one installed later still is.
-  const asked = [
-    ...INSTALL_TARGET_IDS.filter((t) => recorded?.agents[t] !== undefined),
-    ...detected,
-    ...chosen,
-  ];
-  const agents = agentAnswers(asked, chosen);
+  const agents = chooserAnswers(recorded, detected, chosen);
   if (!menubarAvailable) return { agents, service };
   const menubar = await (deps.promptMenubar ?? promptForMenubar)(defaults.menubar);
   if (menubar === null) return null;
@@ -457,6 +450,8 @@ async function saveAnswers(record: InstallAnswers, store: AnswersStore, ui: Inst
   try {
     await store.write(record);
   } catch (e) {
-    ui.warn(`Couldn't save your answers (${errorMessage(e)}), so the next install asks again.`);
+    ui.warn(
+      `Couldn't save these settings (${errorMessage(e)}), so the next install won't offer them.`,
+    );
   }
 }
