@@ -365,13 +365,13 @@ async function selectAnswers(
   const recorded = store.read();
   const menubarAvailable = deps.menubar !== undefined;
   const plan = planQuestions({ recorded, detected, menubarAvailable });
-  const run = await askQuestions(plan, { recorded, detected, menubarAvailable }, deps, ui);
-  if (run === null) {
+  const runAnswers = await askQuestions(plan, { recorded, detected, menubarAvailable }, deps, ui);
+  if (runAnswers === null) {
     ui.cancel("Cancelled — nothing was changed.");
     return null;
   }
 
-  const record = nextAnswers(recorded, run);
+  const record = nextAnswers(recorded, runAnswers);
   return { ...installFrom(record, menubarAvailable), record };
 }
 

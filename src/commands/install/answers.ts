@@ -21,7 +21,7 @@ export const InstallAnswersSchema = z
     menubar: z.boolean().optional(),
   })
   // A record that installs into nothing is not an answer the chooser can give.
-  .refine((a) => Object.values(a.agents).includes(true));
+  .refine((answers) => Object.values(answers.agents).includes(true));
 export type InstallAnswers = z.infer<typeof InstallAnswersSchema>;
 
 export interface AnswersStore {
