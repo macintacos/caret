@@ -1993,3 +1993,120 @@ test.describe("on the preview", () => {
     }
   });
 });
+
+// A path's characters can spell markdown: `__init__` is strong emphasis, `~snapshot~`
+// strikethrough. Once the daemon resolves the path it is drawn as the literal text it
+// is, one reference end to end, in both views; a path that resolves to nothing keeps
+// its markdown. The emission, fusing and rendering halves are units (fileRefs, links,
+// inlineDecorate, planMarkdown). The source view needs a browser for shiki's own
+// tokenization of the path, which cuts it at every delimiter and which those fixtures
+// only imitate; the preview for the daemon's resolve reaching its render through
+// DiffPlanView's wiring, which no prop fixture produces.
+test.describe("paths whose characters spell markdown", () => {
+  const FILES = {
+    "semaphore/slack/forms/ticket_create/__init__.py": "x = 1\n",
+    "__main__.py": "x = 1\n",
+    "__tests__/foo.test.ts": "export {};\n",
+    "src/__mocks__/x.ts": "export {};\n",
+    "_private.py": "x = 1\n",
+    "a__b.rs": "fn main() {}\n",
+    "docs/~snapshot~.md": "# Snapshot\n",
+  };
+  const PLAN = [
+    "# Paths",
+    "",
+    "The handler in (semaphore/slack/forms/ticket_create/__init__.py) builds it.",
+    "",
+    "Bare ticket path semaphore/slack/forms/ticket_create/__init__.py here.",
+    "",
+    "Coded `semaphore/slack/forms/ticket_create/__init__.py` here.",
+    "",
+    "Also __main__.py and __tests__/foo.test.ts and src/__mocks__/x.ts.",
+    "",
+    "And _private.py and a__b.rs and docs/~snapshot~.md too.",
+    "",
+    "The folder src/__mocks__/ holds the mocks.",
+    "",
+    "Real __bold__ words and a missing nope/__init__.py keep their markdown.",
+    "",
+  ].join("\n");
+  const TICKET = "semaphore/slack/forms/ticket_create/__init__.py";
+  const REFS = [
+    TICKET,
+    TICKET,
+    TICKET,
+    "__main__.py",
+    "__tests__/foo.test.ts",
+    "src/__mocks__/x.ts",
+    "_private.py",
+    "a__b.rs",
+    "docs/~snapshot~.md",
+    "src/__mocks__/",
+  ];
+
+  test("the source view draws each resolved path as one plain reference", async ({
+    daemon,
+    page,
+  }) => {
+    const proj = await makeProject(FILES);
+    try {
+      await seedFileRefs(page, daemon, proj.dir, PLAN, REFS.length);
+      const probe = () =>
+        page.evaluate(() => {
+          const sh = (document.querySelector(".diffview") as HTMLElement).shadowRoot;
+          const refs = [...(sh?.querySelectorAll("[data-content] [data-file-ref]") ?? [])];
+          const bold = [...(sh?.querySelectorAll("[data-content] [data-md~='bold']") ?? [])];
+          const row = sh?.querySelector("[data-content] [data-line='3']");
+          const prose = row?.firstElementChild;
+          const ticket = row?.querySelector("[data-file-ref]");
+          const inks = [prose, ticket].map((el) => (el ? getComputedStyle(el).color : null));
+          return {
+            refs: refs.map((el) => [el.textContent, el.getAttribute("data-file-ref")]),
+            bold: bold.map((el) => el.textContent).join(""),
+            sameInk: inks[0] !== null && inks[0] === inks[1],
+          };
+        });
+      await expect.poll(probe).toEqual({
+        refs: REFS.map((text) => [text, text.endsWith("/") ? "directory" : ""]),
+        bold: "__bold____init__",
+        sameInk: true,
+      });
+    } finally {
+      await proj.cleanup();
+    }
+  });
+
+  test("the preview renders each resolved path as one literal reference", async ({
+    daemon,
+    page,
+  }) => {
+    const proj = await makeProject(FILES);
+    try {
+      await seedFileRefs(page, daemon, proj.dir, PLAN, REFS.length);
+      await sourceToggle(page).click();
+      const refs = page.locator(`${PLAN_PREVIEW} [data-file-ref]`);
+      await expect(refs).toHaveText(REFS);
+      await expect(page.locator(`${PLAN_PREVIEW} strong`)).toHaveText(["bold", "init"]);
+      await expect(page.locator(`${PLAN_PREVIEW} del`)).toHaveCount(0);
+    } finally {
+      await proj.cleanup();
+    }
+  });
+
+  test("a preview open before the resolve lands renders each path literally once it does", async ({
+    daemon,
+    page,
+  }) => {
+    const proj = await makeProject(FILES);
+    try {
+      await page.addInitScript(() => localStorage.setItem("caret.planView", "preview"));
+      await daemon.seed({ cwd: proj.dir, plan: PLAN });
+      await page.goto("/");
+      const refs = page.locator(`${PLAN_PREVIEW} [data-file-ref]`);
+      await expect(refs).toHaveText(REFS);
+      await expect(page.locator(`${PLAN_PREVIEW} strong`)).toHaveText(["bold", "init"]);
+    } finally {
+      await proj.cleanup();
+    }
+  });
+});

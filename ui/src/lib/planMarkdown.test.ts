@@ -295,6 +295,68 @@ describe("renderPlanMarkdown text", () => {
   });
 });
 
+// A path the daemon resolved renders as the text it is, whatever markdown its
+// characters spell; anything else renders as markdown.
+describe("renderPlanMarkdown resolved references", () => {
+  function paragraph(text: string, resolved: string[]): string {
+    const html = renderPlanMarkdown(text, new Set(resolved)).html;
+    return withoutMarkers(fragment(html).querySelector("p")?.innerHTML ?? "");
+  }
+
+  test.each([
+    ["strong emphasis", "edit (ticket_create/__init__.py) now", "ticket_create/__init__.py"],
+    ["strong emphasis at a word's start", "the __init__.py file", "__init__.py"],
+    ["emphasis in a directory", "tests in __tests__/foo.test.ts pass", "__tests__/foo.test.ts"],
+    ["strikethrough", "see docs/~snapshot~.md here", "docs/~snapshot~.md"],
+  ])("renders a resolved path spelling %s as its literal text", (_name, text, path) => {
+    expect(paragraph(text, [path])).toBe(text);
+  });
+
+  test("renders a path that resolved to nothing as markdown", () => {
+    expect(paragraph("edit (ticket_create/__init__.py) now", [])).toBe(
+      "edit (ticket_create/<strong>init</strong>.py) now",
+    );
+  });
+
+  test("keeps emphasis that is not a resolved path", () => {
+    expect(paragraph("Real __bold__ words beside a/__init__.py", ["a/__init__.py"])).toBe(
+      "Real <strong>bold</strong> words beside a/__init__.py",
+    );
+  });
+
+  test("keeps a resolved path literal inside the emphasis around it", () => {
+    expect(paragraph("**see a/__init__.py now**", ["a/__init__.py"])).toBe(
+      "<strong>see a/__init__.py now</strong>",
+    );
+  });
+
+  test("leaves a longer run that only ends in a resolved path as markdown", () => {
+    expect(paragraph("edit xa/__init__.py now", ["a/__init__.py"])).toBe(
+      "edit xa/<strong>init</strong>.py now",
+    );
+  });
+
+  test.each([
+    ["strong emphasis", "edit a/__init__.py and then bar__ baz", "a/__init__.py"],
+    ["emphasis", "edit a/_x.py and foo_ bar", "a/_x.py"],
+    ["strikethrough", "see docs/~draft.md and then x~ y", "docs/~draft.md"],
+  ])("a resolved path opens no %s that closes later in its paragraph", (_name, text, path) => {
+    expect(paragraph(text, [path])).toBe(text);
+  });
+
+  test("holds a resolved path literal when a resolved prefix of it is also listed", () => {
+    expect(
+      paragraph("see __tests__/foo.test.ts here", ["__tests__", "__tests__/foo.test.ts"]),
+    ).toBe("see __tests__/foo.test.ts here");
+  });
+
+  test("holds a resolved path literal before the full stop that ends its sentence", () => {
+    expect(paragraph("Then edit a/__init__.py.", ["a/__init__.py"])).toBe(
+      "Then edit a/__init__.py.",
+    );
+  });
+});
+
 describe("renderPlanMarkdown tasks", () => {
   function checkboxes(text: string) {
     return [...fragment(renderPlanMarkdown(text).html).querySelectorAll("input")];

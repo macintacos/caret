@@ -3,11 +3,13 @@
 // spans — the candidates the daemon then confirms against the real filesystem.
 //
 // Two scopes are scanned, both places a plan GUESSES at a reference: inline-code
-// spans (`…`), where backticks are the author saying "this is a path", and
-// PARENTHESIZED runs, the citation shape a plan writes beside the symbol it names
-// — `Emailer.attempt_send` (spam/email.py:127-141), safe only because of the four
-// gates scanLine states at the loop that applies them. Bare prose outside both is
-// never scanned: a path-shaped run in ordinary prose is an ordinary word.
+// spans (`…`), where backticks are the author saying "this is a path", and the
+// PROSE around them — a bare `src/x.py`, or the citation a plan writes beside the
+// symbol it names, `Emailer.attempt_send` (spam/email.py:127-141). Prose is
+// safe to scan because the resolve is the gate: a run that names nothing in the
+// review's cwd draws nothing, and its markdown renders as written. prosePathCandidates
+// enumerates what prose excludes; a markdown link's label is the link's, never
+// prose.
 //
 // A markdown link's target is not a scope here at all. It is a reference that is
 // KNOWN rather than guessed, so links.ts emits its span and the decoration pass
@@ -18,9 +20,10 @@
 // `:line:col`, or a `:start-end` range, each also spellable with `#`/`L` as in
 // `#L154-L162`). What a candidate actually IS, file or directory or nothing, is
 // resolved server-side against the review's cwd (EXC-916); a candidate that
-// resolves to neither gets no icon and no affordance. Only SINGLE-TOKEN runs are
+// resolves to neither gets no icon and no affordance. Only a single-token code span is
 // scanned, which is what keeps `bun test` from drawing a folder glyph over a
-// whole command on the strength of the word `test` (EXC-1065).
+// whole command on the strength of the word `test` (EXC-1065); in prose,
+// worthAsking is what refuses `test`.
 //
 // mergeFileRefSpans unions the scan with the link layer's emission into the one
 // candidate set the view resolves and tags.
@@ -69,14 +72,20 @@ const FENCE = /^\s*(`{3,}|~{3,})/;
 // the same count (group 2 is the interior).
 const INLINE_CODE = /(`+)(.*?)\1/g;
 
-// A parenthesized run, group 1 being the interior — so the brackets themselves
-// stay outside every span. The first of the four gates scanLine's paren loop
-// states; the other three are call-site tests and live there.
-const PAREN_RUN = /\(([^()\s]+)\)/g;
+// The two shapes that still wear a link target in DISPLAY text, where a safe link
+// has already collapsed to its label: a whole image, whose target links.ts refuses
+// to cite because a click would open a text preview over bytes (EXC-870), and the
+// `](…)` of a link that did not collapse (unsafe scheme, scheme-less host).
+const TARGET_SHAPE = /!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)/g;
 
 // A bare URL run — masked so a path-looking tail like ".../app.ts" inside a
 // code-spanned URL is never mistaken for a file reference.
 const URL_RE = /\bhttps?:\/\/\S+/gi;
+
+/** The characters a path run is made of, as a regex character-class body
+ * (`[${PATH_CHARS}]`). Every pattern that must agree on where a path ends builds
+ * from this one definition. */
+export const PATH_CHARS = "A-Za-z0-9._/~-";
 
 // A maximal run of path characters, optionally trailed by a line reference:
 // `:154`, `#L154`, `:154:9` (line + column), or a range `:154-162` /
@@ -84,7 +93,7 @@ const URL_RE = /\bhttps?:\/\/\S+/gi;
 // `/abs/x.ts` reference is captured whole (and then refused server-side) rather
 // than mis-parsed from its tail. Matching the whole run — the range's end line
 // included — is what puts the entire reference inside the click target.
-const CANDIDATE_RE = /[A-Za-z0-9._/~-]+(?:(?::L?|:?#L)\d+(?:[-–,]L?\d+|:\d+)?)?/g;
+const CANDIDATE_RE = new RegExp(`[${PATH_CHARS}]+(?:(?::L?|:?#L)\\d+(?:[-–,]L?\\d+|:\\d+)?)?`, "g");
 
 // Splits a candidate's trailing line reference off the path: group 2 is the
 // start line, group 3 the range's end when it carries one. A `:\d+` tail is a
@@ -103,7 +112,7 @@ const LINE_SUFFIX = /^(.+?)(?::L?|:?#L)(\d+)(?:[-–,]L?(\d+)|:\d+)?$/;
  * construction.
  *
  * The one definition of "path-shaped" in the codebase — the scan below applies it
- * inside inline code and inside parentheses, the link layer applies it to a
+ * inside inline code and in prose, the link layer applies it to a
  * `[label](target)` target (EXC-954) — so keep it single. The floor is
  * deliberately low (one letter in the last segment, trailing slashes ignored)
  * because the filesystem is what knows whether a token is a file, a directory, or
@@ -139,8 +148,7 @@ interface Range {
   end: number;
 }
 
-/** Whether `[start, end)` touches any of `ranges` — the one overlap predicate
- * this module's exclusions are written in. */
+/** Whether `[start, end)` touches any of `ranges`. */
 function overlaps(ranges: readonly Range[], start: number, end: number): boolean {
   return ranges.some((r) => start < r.end && end > r.start);
 }
@@ -179,12 +187,54 @@ export function pathCandidates(text: string): PathCandidate[] {
   return found;
 }
 
+/** Sentence punctuation a prose run absorbs but does not own.
+ *
+ * `CANDIDATE_RE` admits `.`, and the editors' skill token admits `:`. A bracket
+ * bounds a run wherever one exists, such as the closing backtick of a codespan.
+ * Free prose has no such bound, and `fix src/a.ts.` would ask the daemon about
+ * `src/a.ts.`, which resolves to nothing: a real path at the end of a sentence,
+ * the most ordinary place to write one, would read as one caret cannot find. */
+const TRAILING_STOP = /[.:]+$/;
+
+/** `[from, to)` narrowed past any sentence punctuation it swallowed, with the
+ * run's remaining text. Both halves move together, so the stop ends up outside
+ * the span as well as outside the path. */
+export function withoutTrailingStop(
+  text: string,
+  from: number,
+  to: number,
+): { run: string; to: number } {
+  const run = text.slice(from, to).replace(TRAILING_STOP, "");
+  return { run, to: from + run.length };
+}
+
+/** The runs in prose `text` worth asking the daemon about. Shared with the
+ * feedback editors' chip scan (`$lib/editorRefs.ts`), so a path in a comment and a
+ * path in the plan are found the same way.
+ *
+ * This is the one place prose's exclusions are enumerated:
+ * - code spans, and in the plan the link layer's columns and `TARGET_SHAPE` —
+ *   masked out by the caller (`scanLine`, `scanRefTokens`) before this runs;
+ * - URLs — masked inside `pathCandidates`;
+ * - a run touching a backslash — here: `my\_file.py` renders as one word, and
+ *   `_file.py` is only the part of it after the escape;
+ * - a trailing sentence stop — here, via `withoutTrailingStop`;
+ * - a run with no `/` or `.` — here, via `worthAsking`. */
+export function prosePathCandidates(text: string): PathCandidate[] {
+  return pathCandidates(text).flatMap((c) => {
+    if (text[c.start - 1] === "\\" || text[c.end] === "\\") return [];
+    const { run, to } = withoutTrailingStop(text, c.start, c.end);
+    const ref = classify(run);
+    return ref !== null && worthAsking(ref.path) ? [{ ...ref, start: c.start, end: to }] : [];
+  });
+}
+
 /** Whether a bare-prose run is discriminating enough to spend a request on.
  *
  * `classify`'s floor is one letter in the last segment, so without a separator
  * every word is a candidate and `test` wears a chip the moment a `test/` exists
- * beside it. Both prose scanners apply this — the parenthesized scope below, and
- * the feedback editors' chip scan (`$lib/editorRefs.ts`).
+ * beside it. Both prose scanners apply this — the plan's, below, and the feedback
+ * editors' chip scan (`$lib/editorRefs.ts`).
  *
  * It is a floor, not a filter: an English abbreviation carries a separator too,
  * so `(e.g.)`, `(and/or)` and `(N/A)` all become candidates. They cost one
@@ -193,9 +243,9 @@ export function pathCandidates(text: string): PathCandidate[] {
  *
  * ponytail: an extensionless file at the repo root — `Makefile`, `LICENSE` —
  * is therefore only recognized inside backticks, where the author's own
- * "this is a path" signal stands in for the separator. Widen this only with a
- * second signal to spend, never by dropping the clause. */
-export function worthAsking(path: string): boolean {
+ * "this is a path" signal stands in for the separator. Dropping the clause would
+ * ask about every word in the plan. */
+function worthAsking(path: string): boolean {
   return path.includes("/") || path.includes(".");
 }
 
@@ -218,15 +268,38 @@ function spanAt(base: number, c: PathCandidate): FileRefSpan {
   };
 }
 
-function scanLine(source: string): FileRefSpan[] {
+/** What a masked-out region is replaced with. NUL rather than a space, because
+ * blanking must not MANUFACTURE a boundary: masked with spaces,
+ * `` `foo.ts`/deploy `` reads as a whitespace-preceded `/deploy` and offers a
+ * skill at a boundary the reviewer never typed. NUL is in no token class, so it
+ * still bounds a run the way whitespace would without shifting a column. */
+const MASK_CHAR = "\u0000";
+
+/** `text` with `ranges` blanked out, offsets preserved, so a later scan cannot
+ * see them. Shared with the feedback editors' scan (`$lib/editorRefs.ts`). */
+export function mask(text: string, ranges: readonly Range[]): string {
+  let masked = text;
+  for (const r of ranges) {
+    masked = masked.slice(0, r.start) + MASK_CHAR.repeat(r.end - r.start) + masked.slice(r.end);
+  }
+  return masked;
+}
+
+/** A `[startCol, endCol)` column range of a display line. */
+interface Columns {
+  startCol: number;
+  endCol: number;
+}
+
+function scanLine(source: string, owned: readonly Columns[]): FileRefSpan[] {
   const spans: FileRefSpan[] = [];
   // Every code span's outer range, collected before the whitespace test below so
-  // the SPACEY ones are in it too: a parenthesized run inside
-  // `sed -n '1,5p' (a/b.ts)` belongs to the command, and the paren loop would
-  // otherwise pick the command apart in exactly the way EXC-1065 refused.
-  const codeRanges: Range[] = [];
+  // the SPACEY ones are in it too: a path inside `sed -n '1,5p' a/b.ts` belongs to
+  // the command, and the prose scan would otherwise pick the command apart in
+  // exactly the way EXC-1065 refused.
+  const claimed: Range[] = [];
   for (const code of source.matchAll(INLINE_CODE)) {
-    codeRanges.push({ start: code.index, end: code.index + code[0].length });
+    claimed.push({ start: code.index, end: code.index + code[0].length });
     const interior = code[2] ?? "";
     // Whitespace is a property of the SPAN and never of a candidate, since
     // CANDIDATE_RE cannot match across one — so this aborts the whole interior
@@ -239,38 +312,17 @@ function scanLine(source: string): FileRefSpan[] {
     const base = code.index + (code[1]?.length ?? 0);
     for (const c of pathCandidates(interior)) spans.push(spanAt(base, c));
   }
-  // Four gates bound the parenthesized scope, and this is the one place they are
-  // enumerated (EXC-1184):
-  //
-  //   1. PAREN_RUN's own shape — no whitespace, no nested parens. The
-  //      single-token rule again, and what makes a parenthesis a signal rather
-  //      than a coincidence: a citation holds no spaces, prose does.
-  //   2. Not preceded by `]`. buildFileRefLayer reads DISPLAY text, where a safe
-  //      link has already collapsed to its label and its target's parens are
-  //      gone. What still wears literal `](…)` is exactly the two shapes that
-  //      must stay out: an IMAGE, whose target links.ts refuses to cite because a
-  //      click would open a text preview over bytes (EXC-870), and a link that
-  //      did not collapse (unsafe scheme, scheme-less host).
-  //   3. Not overlapping a code span, which the loop above already owns — and
-  //      whose columns sit tighter against the filename besides.
-  //   4. worthAsking: the path carries a separator. Without it `(sic)` and
-  //      `(deprecated)` are candidates.
-  for (const paren of source.matchAll(PAREN_RUN)) {
-    // Out of range at column 0 reads back undefined, so a leading `(` is scanned.
-    if (source[paren.index - 1] === "]") continue;
-    const start = paren.index;
-    const end = start + paren[0].length;
-    if (overlaps(codeRanges, start, end)) continue;
-    // One past the `(`, so the interior's candidate offsets land on the display
-    // line and the brackets stay outside every span.
-    const base = start + 1;
-    for (const c of pathCandidates(paren[1] ?? "")) {
-      if (worthAsking(c.path)) spans.push(spanAt(base, c));
-    }
+  // Prose is what the code spans, the link layer's columns and TARGET_SHAPE
+  // leave; prosePathCandidates lists its other exclusions. A link's label belongs
+  // to the link, so the scan never claims a column the link layer owns.
+  for (const shape of source.matchAll(TARGET_SHAPE)) {
+    claimed.push({ start: shape.index, end: shape.index + shape[0].length });
   }
+  const proseClaimed = [...claimed, ...owned.map((o) => ({ start: o.startCol, end: o.endCol }))];
+  for (const c of prosePathCandidates(mask(source, proseClaimed))) spans.push(spanAt(0, c));
   // mergeFileRefSpans anchors an emitted span on the FIRST scanned span it
   // overlaps, and one loop is sorted by construction where two are not: a label
-  // covering both a paren citation and a code reference would otherwise anchor on
+  // covering both a prose citation and a code reference would otherwise anchor on
   // the wrong one and drop the label's cited range (EXC-1192). refHint.ts reads a
   // line's spans in array order without merging first, so it depends on this too.
   return byStartCol(spans);
@@ -278,9 +330,13 @@ function scanLine(source: string): FileRefSpan[] {
 
 /** Scans plan display text into per-line filename-reference spans. Fenced code
  * blocks are skipped; each remaining line is scanned for references inside its
- * inline-code spans and its parenthesized runs. Each line's spans come back
- * sorted by `startCol`. */
-export function buildFileRefLayer(text: string): FileRefSpanMap {
+ * inline-code spans and in the prose around them. `owned` are the link layer's
+ * per-line maps (`spans`, `fileRefs`): their columns are never scanned as prose.
+ * Each line's spans come back sorted by `startCol`. */
+export function buildFileRefLayer(
+  text: string,
+  owned: readonly ReadonlyMap<number, readonly Columns[]>[] = [],
+): FileRefSpanMap {
   const lines = text.split("\n");
   const map: FileRefSpanMap = new Map();
   let inCode = false;
@@ -291,7 +347,10 @@ export function buildFileRefLayer(text: string): FileRefSpanMap {
       if (isFence) inCode = !inCode;
       continue;
     }
-    const spans = scanLine(source);
+    const spans = scanLine(
+      source,
+      owned.flatMap((m) => m.get(i + 1) ?? []),
+    );
     if (spans.length > 0) map.set(i + 1, spans);
   }
   return map;

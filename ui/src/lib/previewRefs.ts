@@ -45,6 +45,20 @@ export function previewFileRefs(refs: FileRefSpanMap, displayText: string): Prev
   });
 }
 
+/** Whether `ref` shows a prose label rather than its path. `target` is set on every link
+ * reference, so whether the label shows the path decides. */
+function showsLabel(ref: PreviewFileRef): boolean {
+  return ref.span.target !== undefined && !ref.text.includes(ref.span.path);
+}
+
+/** The shown paths among `refs` that spell an emphasis or strikethrough delimiter,
+ * deduplicated, sorted and newline-joined: a value-stable key for the preview's render,
+ * which holds exactly these literal. */
+export function literalRefKey(refs: readonly PreviewFileRef[]): string {
+  const texts = refs.filter((ref) => !showsLabel(ref) && /[_~]/.test(ref.text));
+  return [...new Set(texts.map((ref) => ref.text))].sort().join("\n");
+}
+
 /** A match to wrap: `[start, end)` inside one text node. */
 interface Hit {
   node: Text;
@@ -111,8 +125,7 @@ function wrap({ node, start, end, ref }: Hit): HTMLElement {
   middle.splitText(end - start);
   const el = document.createElement("span");
   el.setAttribute(FILE_REF_ATTR, ref.span.kind === "directory" ? "directory" : "");
-  // `target` is set on every link reference, so whether the label shows the path decides.
-  if (ref.span.target !== undefined && !ref.text.includes(ref.span.path)) {
+  if (showsLabel(ref)) {
     el.setAttribute("data-file-ref-label", "");
   }
   middle.replaceWith(el);

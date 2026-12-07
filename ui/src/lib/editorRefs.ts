@@ -21,7 +21,12 @@ import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 import type { FileRefKind, SkillRef } from "@core/lib/types";
 import { resolveFileRefs } from "$lib/api.ts";
-import { classify, pathCandidates, worthAsking } from "$lib/diffview/fileRefs.ts";
+import {
+  classify,
+  mask,
+  prosePathCandidates,
+  withoutTrailingStop,
+} from "$lib/diffview/fileRefs.ts";
 import type { ReviewContext } from "$lib/editorCompletion.ts";
 import { SKILL_TOKEN, type SkillLookup, skillsFor } from "$lib/skillCompletion.ts";
 
@@ -123,48 +128,18 @@ function soleToken(span: string): string | null {
   return interior === "" || /\s/.test(interior) ? null : interior;
 }
 
-/** What a masked-out region is replaced with. NUL rather than a space, because
- * blanking must not MANUFACTURE a boundary: masked with spaces,
- * `` `foo.ts`/deploy `` reads as a whitespace-preceded `/deploy` and offers a
- * skill at a boundary the reviewer never typed. NUL is in neither token class,
- * so it still bounds a run the way whitespace would. */
-const MASK_CHAR = "\u0000";
-
-/** Blanks `ranges` out of `text`, offsets preserved, so a later scan cannot see
- * them. Simpler than teaching every scan to skip ranges. */
-function mask(text: string, ranges: readonly RangeLike[]): string {
-  let masked = text;
-  for (const r of ranges) {
-    masked = masked.slice(0, r.from) + MASK_CHAR.repeat(r.to - r.from) + masked.slice(r.to);
-  }
-  return masked;
+/** `text` with `ranges` blanked out — `mask` over editor `{from, to}` ranges. */
+function maskRanges(text: string, ranges: readonly RangeLike[]): string {
+  return mask(
+    text,
+    ranges.map((r) => ({ start: r.from, end: r.to })),
+  );
 }
 
 // A `/` opens a skill only after whitespace or at the start of the document —
 // the same boundary skillCompletion applies, and what keeps `src/lib` and `./lib`
 // from reading as one.
 const SKILL_RUN = new RegExp(SKILL_TOKEN.source, "g");
-
-/** Sentence punctuation a prose run absorbs but does not own.
- *
- * `CANDIDATE_RE` and `SKILL_TOKEN` both admit `.`, and `SKILL_TOKEN` admits `:`.
- * A bracket bounds the run wherever one exists — the closing backtick of a
- * codespan, or the `)` of the plan view's parenthesized scope, which is why that
- * scope carries no trim of its own and leaves `(src/a.ts.)` unresolved. Free
- * prose has no such bound, and `fix src/a.ts.` would ask the daemon about
- * `src/a.ts.` — which resolves to nothing. That failure is
- * indistinguishable from this feature's deliberate signal: the reviewer would
- * read "caret cannot find this" about a path that is perfectly real, at the end
- * of a sentence, which is the most ordinary place to write one. */
-const TRAILING_STOP = /[.:]+$/;
-
-/** `[from, to)` narrowed past any sentence punctuation it swallowed, with the
- * run's remaining text. Both halves move together, so the stop ends up outside
- * the chip as well as outside the key. */
-function withoutTrailingStop(text: string, from: number, to: number): { run: string; to: number } {
-  const run = text.slice(from, to).replace(TRAILING_STOP, "");
-  return { run, to: from + run.length };
-}
 
 /** `from`, moved back over the `@` the reviewer completed with.
  *
@@ -218,7 +193,7 @@ export function scanRefTokens(state: EditorState): RefToken[] {
   // Prose is whatever code did not claim. Skill runs are taken first and masked
   // in turn, because CANDIDATE_RE admits `/` and would otherwise re-offer
   // `/team/deploy` as a path.
-  const prose = mask(doc, [...inline, ...blocks]);
+  const prose = maskRanges(doc, [...inline, ...blocks]);
   const claimed: RangeLike[] = [];
   for (const m of prose.matchAll(SKILL_RUN)) {
     const at = m.index;
@@ -228,11 +203,8 @@ export function scanRefTokens(state: EditorState): RefToken[] {
     // A bare `/` names no skill; it is the sigil with nothing after it.
     if (run.length > 1) tokens.push({ from: at, to, key: run, kind: "skill" });
   }
-  for (const c of pathCandidates(mask(prose, claimed))) {
-    const { run, to } = withoutTrailingStop(prose, c.start, c.end);
-    const ref = classify(run);
-    if (ref === null || !worthAsking(ref.path)) continue;
-    tokens.push({ from: withSigil(prose, c.start), to, key: ref.path, kind: "path" });
+  for (const c of prosePathCandidates(maskRanges(prose, claimed))) {
+    tokens.push({ from: withSigil(prose, c.start), to: c.end, key: c.path, kind: "path" });
   }
 
   return tokens.sort((a, b) => a.from - b.from);

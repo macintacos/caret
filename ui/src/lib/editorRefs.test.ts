@@ -48,7 +48,7 @@ describe("scanRefTokens — what counts as a reference in prose", () => {
 
   test("a bare word is NOT a candidate, however real a directory of that name is", () => {
     // worthAsking is what keeps prose scanning honest wherever it happens — this
-    // whole-document scan and the plan view's parenthesized scope alike: without
+    // whole-document scan and the plan view's prose scan alike: without
     // that clause every word is asked about, and `test` chips the moment a
     // `test/` exists beside it.
     expect(scanned("this test is broken and src is fine")).toEqual([]);

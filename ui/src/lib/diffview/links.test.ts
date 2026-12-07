@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { buildFileRefLayer, mergeFileRefSpans } from "$lib/diffview/fileRefs.ts";
-import { buildLinkLayer, openLinkInNewTab } from "$lib/diffview/links.ts";
+import { buildLinkLayer, claimResolved, openLinkInNewTab } from "$lib/diffview/links.ts";
 
 // buildLinkLayer is the pure transform: plan source text -> display text +
 // a per-line span map of clickable link ranges + a per-line map of file
@@ -518,6 +518,19 @@ describe("buildLinkLayer backticked-path labels", () => {
     expect(ref?.endLine).toBe(9);
   });
 
+  test("a path label under an external link stays the link's", () => {
+    const layer = buildLinkLayer("See [src/a.ts](https://github.com/o/r/blob/main/src/a.ts) now.");
+    const owned = [layer.spans, layer.fileRefs];
+    expect(mergeFileRefSpans(buildFileRefLayer(layer.text, owned), layer.fileRefs).size).toBe(0);
+  });
+
+  test("a label citing a path in prose is one reference over the whole label", () => {
+    const layer = buildLinkLayer("[the a/b.ts helper](a/b.ts)");
+    const owned = [layer.spans, layer.fileRefs];
+    const refs = mergeFileRefSpans(buildFileRefLayer(layer.text, owned), layer.fileRefs).get(1);
+    expect(refs).toMatchObject([{ startCol: 0, endCol: 17, path: "a/b.ts" }]);
+  });
+
   // The double-glyph regression guard. This is the exact composition DiffPlanView
   // performs, so it holds the collision rule green from the view's perspective.
   test.each([
@@ -601,6 +614,25 @@ describe("buildLinkLayer inline runs", () => {
     expect(text).toBe(path);
     expect(fileRefs.get(1) ?? []).toMatchObject([{ startCol: 0, endCol: path.length }]);
     expect(inline.get(1) ?? []).toEqual([]);
+  });
+
+  test("a resolved prose reference wins over the emphasis its path spells", () => {
+    const text = "edit (a/__init__.py) first";
+    const resolved = new Map([
+      [1, [{ startCol: 6, endCol: 19, path: "a/__init__.py", kind: "file" as const }]],
+    ]);
+    expect(claimResolved(buildLinkLayer(text), resolved).get(1) ?? []).toEqual([]);
+  });
+
+  test("claiming nothing new keeps the layer's own runs", () => {
+    const layer = buildLinkLayer("x **b** y");
+    expect(claimResolved(layer, new Map()) === layer.inline).toBe(true);
+  });
+
+  test("a prose path that resolves to nothing keeps its markdown", () => {
+    expect(runsOnLine("edit (a/__init__.py) first", 1)).toEqual([
+      { startCol: 8, endCol: 16, bold: true },
+    ]);
   });
 
   test("emphasis and inline code are marked in ordinary prose", () => {

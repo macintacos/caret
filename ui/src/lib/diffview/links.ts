@@ -86,6 +86,9 @@ export interface LinkLayer {
    * across lines takes a run on each line it touches (EXC-1342). Fenced-code lines
    * are absent, as they are from every other map here. */
   inline: InlineSpanMap;
+  /** Each display line as `buildInlineLayer` read it, so `claimResolved` can
+   * re-read it with more columns claimed. */
+  inlineLines: readonly InlineLine[];
   /** Blockquote nesting depth per 1-based display line. Unquoted lines are
    * absent; this rides the ROW rather than the runs, since subduing a quote is a
    * whole-line property (EXC-863). */
@@ -423,7 +426,7 @@ export function buildLinkLayer(text: string): LinkLayer {
   const images: ImageSpanMap = new Map();
   let inCode = false;
   const out: string[] = [];
-  const inlineLines: Omit<InlineLine, "inTable">[] = [];
+  const lineParts: Omit<InlineLine, "inTable">[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     const source = lines[i] ?? "";
@@ -436,7 +439,7 @@ export function buildLinkLayer(text: string): LinkLayer {
     if (line.spans.length > 0) spans.set(i + 1, line.spans);
     if (line.fileRefs.length > 0) fileRefs.set(i + 1, line.fileRefs);
     if (line.images.length > 0) images.set(i + 1, line.images);
-    inlineLines.push({
+    lineParts.push({
       display: line.display,
       inCode: lineInCode,
       linkRanges: line.linkRanges,
@@ -452,8 +455,27 @@ export function buildLinkLayer(text: string): LinkLayer {
   const tableLines = new Set(
     tableRanges(display, codeBlockRanges(display)).flatMap((t) => t.rows.map((r) => r.line)),
   );
-  const { inline, quoteDepth } = buildInlineLayer(
-    inlineLines.map((line, i) => ({ ...line, inTable: tableLines.has(i + 1) })),
-  );
-  return { text: display, spans, fileRefs, inline, quoteDepth, images };
+  const inlineLines = lineParts.map((line, i) => ({ ...line, inTable: tableLines.has(i + 1) }));
+  const { inline, quoteDepth } = buildInlineLayer(inlineLines);
+  return { text: display, spans, fileRefs, inline, inlineLines, quoteDepth, images };
+}
+
+/** The layer's inline runs with `resolved`'s columns claimed as literal text: the
+ * markup inside a confirmed reference is dropped, as a link target's always is,
+ * so a resolved path reads as the literal text it is. `resolved` is in display
+ * columns. Returns `layer.inline` itself when `resolved` claims nothing new. */
+export function claimResolved(layer: LinkLayer, resolved: FileRefSpanMap): InlineSpanMap {
+  const isNew = (r: FileRefSpan, i: number) =>
+    !(layer.inlineLines[i]?.refRanges ?? []).some(
+      (o) => o.startCol === r.startCol && o.endCol === r.endCol,
+    );
+  if (![...resolved].some(([line, refs]) => refs.some((r) => isNew(r, line - 1)))) {
+    return layer.inline;
+  }
+  return buildInlineLayer(
+    layer.inlineLines.map((line, i) => ({
+      ...line,
+      refRanges: [...line.refRanges, ...(resolved.get(i + 1) ?? []).filter((r) => isNew(r, i))],
+    })),
+  ).inline;
 }

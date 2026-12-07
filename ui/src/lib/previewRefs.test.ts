@@ -9,7 +9,12 @@ import {
 import { buildLinkLayer } from "$lib/diffview/links.ts";
 import { renderPlanMarkdown } from "$lib/planMarkdown.ts";
 import { createPlanSourceMap } from "$lib/planSourceMap.ts";
-import { type PreviewFileRef, previewFileRefs, tagPreviewFileRefs } from "$lib/previewRefs.ts";
+import {
+  literalRefKey,
+  type PreviewFileRef,
+  previewFileRefs,
+  tagPreviewFileRefs,
+} from "$lib/previewRefs.ts";
 
 let mounted: HTMLElement[] = [];
 
@@ -54,7 +59,8 @@ function wrappers(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("[data-file-ref]")];
 }
 
-const TWIN = "see a.ts and `a.ts`";
+// The reference's text occurs earlier on its line where it is no reference.
+const TWIN = "see https://x.dev/a.ts and `a.ts`";
 
 const SHAPES = [
   "Cites `src/cache.ts:42` here.", // 1
@@ -79,6 +85,27 @@ describe("previewFileRefs", () => {
     expect(keyed.map(({ line, text, nth }) => ({ line, text, nth }))).toEqual([
       { line: 1, text: "a.ts", nth: 1 },
     ]);
+  });
+});
+
+describe("literalRefKey", () => {
+  function key(text: string): string {
+    const { refs, display } = resolved(text);
+    return literalRefKey(previewFileRefs(refs, display));
+  }
+
+  test("lists each path a reference shows that spells a delimiter, once and sorted", () => {
+    expect(key("b/_x.py and a/__init__.py and [a/__init__.py](a/__init__.py)")).toBe(
+      "a/__init__.py\nb/_x.py",
+    );
+  });
+
+  test("leaves out a prose label even when its target resolves", () => {
+    expect(key("see [the _old_ mailer](src/a_b.ts) now")).toBe("");
+  });
+
+  test("is empty when no shown path spells a delimiter", () => {
+    expect(key("edit src/foo.ts and `src/bar.ts`")).toBe("");
   });
 });
 
@@ -118,7 +145,7 @@ describe("tagPreviewFileRefs", () => {
     expect(wrappers(root).map((el) => el.textContent)).not.toContain("src/lib");
   });
 
-  test("tags the backticked twin, not the earlier prose occurrence", () => {
+  test("tags the backticked twin, not the earlier occurrence inside a URL", () => {
     const { root, refs } = prepare(TWIN);
     tagPreviewFileRefs(root, refs);
     const [el] = wrappers(root);

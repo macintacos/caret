@@ -11,17 +11,14 @@ import {
 
 // buildFileRefLayer is one of two detection sources for the filename-reference
 // feature (EXC-687): it scans a plan's display source for path-shaped tokens
-// *inside inline-code spans* and *inside parentheses* (EXC-1184), and returns
-// per-line spans. The other is the link layer's emission over collapsed
-// markdown-link labels (EXC-954), which mergeFileRefSpans below unions with this
-// one. Everything else stays out: backticks are an author signalling "this is a
-// path", a parenthesis carrying one space-free separator-bearing run is a
-// citation, and the rest of prose is ordinary words. Shape is only a plausibility
-// floor — the filesystem, not the
-// parser, decides what a token is (EXC-916) — so a bare word, a directory, and a
-// dotfile are all offered to the daemon, and only a token with no letter in its
-// last segment ("3.14", "42") is refused outright. Columns index the display line
-// so they line up with the rendered tokens; line numbers are 1-based.
+// *inside inline-code spans* and *in the prose around them*, and returns per-line
+// spans. The other is the link layer's emission over collapsed markdown-link labels
+// (EXC-954), which mergeFileRefSpans below unions with this one. Shape is only a
+// plausibility floor — the filesystem, not the parser, decides what a token is
+// (EXC-916) — so a bare word in backticks, a directory, and a dotfile are all offered
+// to the daemon, and only a token with no letter in its last segment ("3.14", "42")
+// is refused outright. Columns index the display line so they line up with the
+// rendered tokens; line numbers are 1-based.
 
 function only(text: string): FileRefSpan[] {
   const map = buildFileRefLayer(text);
@@ -137,14 +134,11 @@ describe("detection (inside inline code)", () => {
   });
 });
 
-// A parenthesized citation is the scan's second scope (EXC-1184): plans name a
-// symbol and cite the file beside it — `Emailer.attempt_send` (spam/email.py:127-141).
-// Four gates keep the widening off ordinary prose, enumerated at scanLine's paren
-// loop: the run's shape (no whitespace, no nested parens), a `]` predecessor test,
-// no overlap with a code span, and worthAsking. Each has a fixture below that goes
-// RED when that one gate is removed — a gate its own fixture passes without is
-// documentation rather than an invariant.
-describe("detection (parenthesized prose)", () => {
+// Plans name a symbol and cite the file beside it, in parentheses —
+// `Emailer.attempt_send` (spam/email.py:127-141). Prose excludes what code spans and
+// link targets own, and asks only about runs that pass worthAsking. Each exclusion has
+// a fixture below that goes RED when that one exclusion is removed.
+describe("detection (prose)", () => {
   test("detects a cited range written in bare parentheses", () => {
     const s = spanFor(
       "Today `Emailer.attempt_send` (spam/email.py:127-141) sends the email first",
@@ -179,10 +173,9 @@ describe("detection (parenthesized prose)", () => {
   });
 
   test.each([
-    // Each fixture carries a path the gate under test is the ONLY thing refusing.
-    // A whitespace fixture whose every word also fails worthAsking, or an image
-    // fixture whose target is also a URL, would pass with its gate deleted.
-    ["a run holding whitespace", "it is (a note about src/a.ts here)"],
+    // Each fixture carries a path the exclusion under test is the ONLY thing
+    // refusing. An image fixture whose target is also a URL would pass with its
+    // exclusion deleted.
     ["an image target", "![shot](docs/pic.png)"],
     ["a non-collapsing link target", "see [docs](github.com/o/r) here"],
     ["a parenthetical with no separator", "a note (sic) and (deprecated) and (EXC-1065)"],
@@ -202,7 +195,7 @@ describe("detection (parenthesized prose)", () => {
 
   test("a paren inside a spacey code span belongs to the command", () => {
     // The code scan abandons a span holding whitespace, but its RANGE is still
-    // collected — otherwise the paren scan would pick the command apart, which is
+    // collected — otherwise the prose scan would pick the command apart, which is
     // the offer EXC-1065 removed.
     expect(buildFileRefLayer("run `sed -n '1,5p' (a/b.ts)` first").size).toBe(0);
   });
@@ -220,11 +213,45 @@ describe("detection (parenthesized prose)", () => {
     ["nested brackets", "((foo.ts))", ["foo.ts"]],
     ["two adjacent runs", "(a.ts)(b.ts)", ["a.ts", "b.ts"]],
     ["two runs in one paren", "(a.ts,b.ts)", ["a.ts", "b.ts"]],
-    ["an unclosed paren", "(unclosed a.ts", []],
   ])("handles %s", (_name, text, paths) => {
-    // The first row is the only place the implementation reads an out-of-bounds
-    // index (`source[-1]`), which reads back undefined rather than throwing.
     expect(only(text).map((s) => s.path)).toEqual(paths);
+  });
+
+  // Bare prose is scanned too. The daemon is what keeps an ordinary word from wearing
+  // a chip: a candidate that names nothing in the project stays plain, so the scan
+  // only has to find every run that could name something.
+  test.each([
+    [
+      "a path whose name spells strong emphasis",
+      "edit ticket_create/__init__.py first",
+      "ticket_create/__init__.py",
+    ],
+    ["a dunder file alone", "the __init__.py file", "__init__.py"],
+    ["a dunder entry point", "run __main__.py", "__main__.py"],
+    ["a dunder directory", "tests in __tests__/foo.test.ts pass", "__tests__/foo.test.ts"],
+    ["a dunder segment mid-path", "mock src/__mocks__/x.ts here", "src/__mocks__/x.ts"],
+    ["a leading underscore", "see _private.py", "_private.py"],
+    ["a doubled intraword underscore", "see a__b.rs", "a__b.rs"],
+    ["a name spelling strikethrough", "the docs/~snapshot~.md page", "docs/~snapshot~.md"],
+  ])("detects %s as one whole span", (_name, text, path) => {
+    expect(only(text).map((s) => [s.path, text.slice(s.startCol, s.endCol)])).toEqual([
+      [path, path],
+    ]);
+  });
+
+  test("leaves the full stop that ends a sentence outside the span", () => {
+    const text = "Then edit src/foo.ts.";
+    expect(only(text).map((s) => [s.path, text.slice(s.startCol, s.endCol)])).toEqual([
+      ["src/foo.ts", "src/foo.ts"],
+    ]);
+  });
+
+  test("offers no emphasis that holds no separator", () => {
+    expect(buildFileRefLayer("Real __bold__ words.").size).toBe(0);
+  });
+
+  test("offers no run that a backslash escape cuts out of a longer word", () => {
+    expect(buildFileRefLayer("Edit my\\_file.py or a.py\\_old now").size).toBe(0);
   });
 });
 
@@ -250,10 +277,6 @@ describe("the plausibility floor", () => {
 });
 
 describe("exclusions", () => {
-  test("does not detect a path in bare prose, outside a code span or a parenthesis", () => {
-    expect(buildFileRefLayer("edit src/foo.ts in prose").size).toBe(0);
-  });
-
   test("does not detect a filename that is part of a code-spanned URL", () => {
     expect(buildFileRefLayer("see `https://example.com/app.ts` docs").size).toBe(0);
   });
@@ -344,8 +367,8 @@ describe("classify", () => {
 
 // pathCandidates is the tokenizer half of the scan: the maximal path-shaped runs
 // in one piece of text, with URLs masked and classify() applied. It is shared —
-// scanLine below applies it to an inline-code interior and to a parenthesized
-// interior, and the editor's chip scan (lib/editorRefs.ts, EXC-1177) applies it
+// scanLine below applies it to an inline-code interior and to the prose around
+// code spans, and the editor's chip scan (lib/editorRefs.ts, EXC-1177) applies it
 // to the document's prose with code masked out — so what counts as a path-shaped
 // run has one definition rather than one per surface.
 describe("pathCandidates", () => {
@@ -382,7 +405,7 @@ describe("pathCandidates", () => {
 });
 
 // mergeFileRefSpans unions the references the scan finds in inline code and in
-// parenthesized runs with the ones the link layer EMITS over collapsed labels
+// prose with the ones the link layer EMITS over collapsed labels
 // (EXC-954). The two can land
 // on the same text — a markdown link whose label is itself an inline-code path —
 // and two overlapping spans would tag two tokens and draw two glyphs, so the

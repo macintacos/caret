@@ -38,9 +38,9 @@
 // does not mean. Suppressing at emission rather than at decoration is what keeps a
 // reference nested inside real emphasis to ONE bold run — a post-hoc filter would
 // already have three identical-attribute runs to fuse, and abutting runs are
-// deliberately never fused (above). Only the LINK-TARGET references need passing
-// in; a scanned reference lives inside inline code by construction, and inline
-// code is exempt from the suppression anyway.
+// deliberately never fused (above). A link-target reference is passed in as soon
+// as it is emitted; a scanned one only once the daemon resolves it, so a prose run
+// that names nothing keeps the markdown it spells.
 //
 // Blockquote depth is reported twice over, because its consumers want different
 // things: the whole-line depth rides the row (EXC-863 subdues a quoted line's ink

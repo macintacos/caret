@@ -103,19 +103,18 @@ Click the small icon beside a file the agent cited, in either view. A file previ
 file opens beside the plan, at the head of the file or at the lines the reference names:
 `src/mail/send.ts:127-141` opens on line 127. A folder opens its tree instead.
 
-caret recognizes two ways a plan cites a file:
-
-- a path in backticks, such as `` `src/mail/send.ts` ``;
-- a path in parentheses beside the thing it belongs to, the way a plan cites its
-    evidence: ``the retry lives in `attempt_send` (src/mail/send.ts:127-141)``.
-
-A path loose in a sentence gets no icon, so ordinary words never look like files. In
-parentheses, a path needs a `/` or a `.`, so `(Makefile)` gets no icon, while
-`` `Makefile` `` in backticks does.
+caret recognizes a path in backticks, such as `` `src/mail/send.ts` ``, and a path written
+straight into the text, such as `edit src/mail/send.ts next` or
+``the retry lives in `attempt_send` (src/mail/send.ts:127-141)``. A link's label belongs
+to the link, so it opens the link's target. Outside backticks a path needs a `/` or a `.`,
+so `Makefile` gets an icon only in backticks.
 
 caret checks each path against the project folder the agent was working in. A path that
-does not exist there stays plain text, with no icon, so a filename the agent invented
-never looks like one you can open.
+does not exist there stays plain text, with no icon, so an ordinary word or a filename the
+agent invented never looks like one you can open. A path that does exist shows exactly as
+written, even when its name spells markdown: `app/__init__.py` keeps its underscores
+rather than turning bold, and `docs/~draft~.md` keeps its tildes. Text that names no file
+renders as markdown as usual.
 
 The preview sets a cited file in the same type as inline code, on a chip of its own
 colour, whether or not the agent put it in backticks. A link whose label is prose keeps

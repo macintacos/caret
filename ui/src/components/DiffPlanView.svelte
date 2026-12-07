@@ -88,7 +88,7 @@
   import { createFolderMemory } from "$lib/folderTree.ts";
   import { Kbd } from "$lib/components/ui/kbd/index.js";
   import * as Popover from "$lib/components/ui/popover/index.js";
-  import { buildLinkLayer } from "$lib/diffview/links.ts";
+  import { buildLinkLayer, claimResolved, type LinkLayer } from "$lib/diffview/links.ts";
   import { readDiffStyle, writeDiffStyle } from "$lib/diffStylePref.ts";
   import { readPreviewFontSize } from "$lib/previewFontSizePref.ts";
   import { readDiffIndicators, writeDiffIndicators } from "$lib/diffIndicatorsPref.ts";
@@ -189,7 +189,7 @@
     slotRanks,
     spanRanges,
   } from "$lib/previewComments.ts";
-  import { previewFileRefs } from "$lib/previewRefs.ts";
+  import { literalRefKey, previewFileRefs } from "$lib/previewRefs.ts";
   import {
     type Annotation,
     type ClientReview,
@@ -407,8 +407,9 @@
   // same lines the source view numbers. Memoized: the 2s poll hands a fresh `review`
   // each tick, which would otherwise re-lex and re-sanitize the whole plan.
   const renderPreview = memoLast(renderPlanMarkdown);
-  const planPreview = $derived(
-    surface === "preview" ? renderPreview(review.currentPlan) : null,
+  // `.by` because resolvedRefTexts is declared further down, with the file references.
+  const planPreview = $derived.by(() =>
+    surface === "preview" ? renderPreview(review.currentPlan, resolvedRefTexts) : null,
   );
   // The preview's root, bound from PlanPreview: the chrome geometry and capturePlace read it.
   let previewEl = $state<HTMLDivElement | undefined>();
@@ -728,8 +729,7 @@
   });
 
   // The filename-reference layer (EXC-687). Two sources union here: the paths
-  // SCANNED out of the display text (inline code, and parenthesized runs per
-  // EXC-1184), and the ones the link layer
+  // SCANNED out of the display text (inline code and the prose around it), and the ones the link layer
   // EMITTED over collapsed markdown-link labels (EXC-954) — which the scan can
   // never re-find, since the target is gone by the time it reads display text.
   // Memoized on the link layer OBJECT, not its text: two plans can render the
@@ -742,7 +742,7 @@
     if (fileRefMemo?.layer !== link) {
       fileRefMemo = {
         layer: link,
-        refs: mergeFileRefSpans(buildFileRefLayer(link.text), link.fileRefs),
+        refs: mergeFileRefSpans(buildFileRefLayer(link.text, [link.spans, link.fileRefs]), link.fileRefs),
       };
     }
     return fileRefMemo.refs;
@@ -838,13 +838,22 @@
     }
     return active.size > 0 ? active : undefined;
   });
+  // A resolved path is the text it names, so both surfaces draw its characters
+  // literally rather than as the markdown they spell; the source view through the
+  // inline runs, the preview through its render. Memoized on the link layer and the
+  // resolved map, both stable across a poll tick, so a tick never rebuilds the runs.
+  const claimInline = memoLast((layer: LinkLayer, refs: FileRefSpanMap | undefined) =>
+    refs === undefined ? layer.inline : claimResolved(layer, refs),
+  );
+  const inlineRuns = $derived(claimInline(linkLayer, fileRefs));
   // The view's one resolved map, re-keyed by display text for the preview, which never
   // resolves on its own.
-  const previewRefs = $derived(
-    runs("fileReferences") && planPreview && fileRefs
-      ? previewFileRefs(fileRefs, linkLayer.text)
-      : [],
-  );
+  const resolvedRefs = $derived(fileRefs ? previewFileRefs(fileRefs, linkLayer.text) : []);
+  // A string, compared by value, so a resolve that adds no path the render holds
+  // literal, and the empty-to-empty step of a new version, re-render nothing.
+  const literalKey = $derived(literalRefKey(resolvedRefs));
+  const resolvedRefTexts = $derived(new Set(literalKey === "" ? [] : literalKey.split("\n")));
+  const previewRefs = $derived(runs("fileReferences") && planPreview ? resolvedRefs : []);
 
   // The file the preview is open on, plus the token it was opened from, which the
   // reveal effect below measures so the clicked filename stays visible beside the
@@ -3451,7 +3460,7 @@
         <SourceView
           doc={{ name: "plan.md", text: linkLayer.text }}
           links={linkLayer.spans}
-          inline={linkLayer.inline}
+          inline={inlineRuns}
           images={linkLayer.images}
           quoteDepth={linkLayer.quoteDepth}
           {fileRefs}

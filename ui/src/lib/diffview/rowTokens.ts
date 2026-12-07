@@ -45,7 +45,8 @@ export function tokenChildren(row: Element): Element[] {
  * the content of an emphasis span as different tokens, so fusing them throws away
  * the marker ink the theme deliberately dims; and every walk built on this locates a
  * token by accumulating text length, so a coarser partition can hide a boundary one
- * of them needs.
+ * of them needs. A resolved file reference is the one exception, and `fuseTokens`
+ * owns it.
  *
  * A token holding elements of its own is skipped defensively; a shiki token holds a
  * single text node, so there is no known trigger. The landing if one ever appears is
@@ -77,5 +78,40 @@ export function splitTokens(row: Element, cuts: number[]): void {
       );
     }
     col = end;
+  }
+}
+
+/**
+ * Fuses the tokens inside each of `refs` into one wherever no cut separates them,
+ * so a resolved file reference is a single token however shiki tokenized it.
+ *
+ * shiki reads a path's characters as the markdown they spell, so `a/__init__.py`
+ * arrives as `a/`, `__`, `init`, `__`, `.py`, each in an emphasis ink; the
+ * reference's glyph, chip and hit target want one token spanning it. A fused token
+ * whose pieces wore different inks drops its inline style, leaving the theme's
+ * plain foreground. A cut is never crossed, so a codespan inside a link label keeps
+ * its own pill, and a settled row is left untouched.
+ */
+export function fuseTokens(
+  row: Element,
+  refs: readonly { startCol: number; endCol: number }[],
+  cuts: ReadonlySet<number>,
+): void {
+  if (refs.length === 0) return;
+  let col = 0;
+  let into: Element | undefined;
+  for (const child of tokenChildren(row)) {
+    const start = col;
+    const text = child.textContent ?? "";
+    col += text.length;
+    const inside =
+      child.childElementCount === 0 && refs.some((r) => r.startCol <= start && col <= r.endCol);
+    if (into !== undefined && inside && !cuts.has(start) && into.parentNode === child.parentNode) {
+      into.textContent = (into.textContent ?? "") + text;
+      if (into.getAttribute("style") !== child.getAttribute("style")) into.removeAttribute("style");
+      child.remove();
+      continue;
+    }
+    into = inside ? child : undefined;
   }
 }

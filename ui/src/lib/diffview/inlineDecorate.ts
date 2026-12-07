@@ -63,7 +63,7 @@
 
 import type { FileRefSpanMap } from "$lib/diffview/fileRefs.ts";
 import type { ColumnRange, InlineSpan, InlineSpanMap } from "$lib/diffview/inlineSpans.ts";
-import { splitTokens, tokenChildren } from "$lib/diffview/rowTokens.ts";
+import { fuseTokens, splitTokens, tokenChildren } from "$lib/diffview/rowTokens.ts";
 
 // The inline-markup attributes that ride in the `data-md` token list, which is
 // emitted in this array's order. A token list rather than an attribute per member so CSS
@@ -219,7 +219,8 @@ function tagRow(
 
 /**
  * Splits each rendered row's shiki tokens so none straddles an inline-run or
- * file-reference boundary, then tags every token with the markup covering it:
+ * file-reference boundary, fuses each reference's own tokens into one (`refs` are
+ * the resolved references), then tags every token with the markup covering it:
  * `data-md` (a `bold italic code link` token list), `data-md-start` /
  * `data-md-end` for the members whose pill opens or closes there, and the valued
  * `data-md-checkbox` / `data-md-quote` / `data-md-list`. Stale tags are cleared
@@ -230,8 +231,7 @@ function tagRow(
  * Rows are visited for every line either map names: a prose-labelled reference
  * produces a file-reference span but no inline run at all (links.ts emits no
  * link range for a label that already resolved to a reference), and so does a
- * parenthesized citation written in bare prose (fileRefs.ts) — and those lines
- * still need their cuts.
+ * path written in prose (fileRefs.ts) — and those lines still need their cuts.
  *
  * `quoteDepth` is the per-line blockquote nesting depth (links.ts), written to
  * the ROW as data-quote-depth. It defaults to empty so the pass still runs for a
@@ -283,6 +283,7 @@ export function decorateInlineRuns(
       row,
       [...cuts].sort((a, b) => a - b),
     );
+    fuseTokens(row, refs.get(line) ?? [], cuts);
     const groups = new Map(MEMBERS.map((member) => [member, pillGroups(runs, member)]));
     // The code groups that WRAP a reference rather than merely touching one, so a
     // path cited in backticks reads as one reference chip end to end.

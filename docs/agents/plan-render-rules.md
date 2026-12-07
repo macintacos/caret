@@ -59,7 +59,12 @@ digraph plan_render {
 - **`links.ts`** collapses links one line at a time — the only rewrite of plan text. It
   returns display text plus five layers keyed by display line: clickable link spans, file
   references, flat inline runs, blockquote depth, and images. The runs and the depth come
-  from handing every display line to `inlineSpans.ts` at once.
+  from handing every display line to `inlineSpans.ts` at once. A resolved reference is
+  literal text: `claimResolved(layer, fileRefs)` drops any markup inside one, so a path
+  whose characters spell emphasis (`__init__.py`) reads as the path, and a run that names
+  nothing keeps its markdown. The preview matches it: `renderPlanMarkdown` lexes each
+  resolved path the reference shows as one text token, so the path renders literally and
+  `previewRefs.ts` finds it verbatim. A prose link label keeps its markdown.
 - **`inlineSpans.ts`** lexes inline markup a paragraph at a time and emits the flat atomic
   runs per display line — one span per element-bounded stretch of identical attribute set.
   Runs are **flat by requirement**, not by style: a nested wrapper would break the token
@@ -74,7 +79,9 @@ digraph plan_render {
 The block classifiers — `codeBlocks.ts`, `tables.ts`, `thematicBreaks.ts`, `headings.ts` —
 and the reference scanner `fileRefs.ts` run alongside, each answering "which lines are
 this construct" and tagging the rows the library painted. Their DOM tagging lives in the
-module rather than the component so it is unit-testable against a constructed fixture.
+module rather than the component so it is unit-testable against a constructed fixture. A
+markdown link's label belongs to the link: `buildFileRefLayer` takes the link layer's
+`spans` and `fileRefs` and never scans their columns as prose.
 
 ## Line parity
 
@@ -108,6 +115,9 @@ remapping of its own.
 
 - **`splitTokens` only ever refines.** Every boundary shiki drew survives a split, so
   every column a later pass looks for is still a token boundary.
+- **`fuseTokens` is the one exception.** shiki's markdown grammar cuts a path at each
+  delimiter it spells, so `inlineDecorate.ts` fuses a resolved reference's own tokens into
+  one, never across a run boundary. No pass looks for a column inside a reference.
 - **`tokenChildren` is how a row's tokens are reached** — the row's own children, or a
   table row's cells' children one level down. It exists so no pass has to know which kind
   of row it is looking at.
@@ -171,6 +181,10 @@ exist today.
   over the stored text comment anchors use. Blocks are flat siblings; `blocks[i]` is the
   i-th. A block ends at its last non-blank line.
 - **Soft breaks** stay `\n` and render as a space.
+- **Resolved references.** `renderPlanMarkdown(text, resolved)` takes the resolved
+  references' display texts and masks the delimiters inside each standalone occurrence
+  through marked's `emStrongMask` hook, so the path renders as its literal text and
+  `previewRefs.ts` finds it verbatim. Everything else lexes as markdown.
 - **Sanitizing.** Only raw-HTML tokens pass through js-xss, using `htmlWhiteList()`
   (shared with comment bodies) minus every tag that may keep a URL-bearing attribute
   (`href`, `src`, `srcset`, `poster`), plus `div` and `table`, whose unclosed forms would
@@ -511,10 +525,11 @@ and the text highlight a focused comment gets gives way to them. `lineComments` 
 source-only: its drag readout, gutter drag and drag hint chip belong to the source view's
 gutter, and the preview's drag band, bar and "+" are `textComments`' own.
 
-The preview renders a version once. `memoLast` returns the last result for the same text,
-so a toggle flip or a same-version poll tick reuses it. The 2s poll re-delivers the same
-version every tick; without the memo each tick would re-lex and re-sanitize the whole
-plan.
+The preview renders a version once. `memoLast` keys on the text and the set of resolved
+paths the render holds literal, so a toggle flip or a same-version poll tick reuses it.
+That set counts only shown paths that spell `_` or `~` and changes by value, so a resolve
+renders again only when it adds such a path. The 2s poll re-delivers the same version
+every tick; without the memo each tick would re-lex and re-sanitize the whole plan.
 
 `outlinePeek` copies the live render rather than rendering again. `peekSnippet.ts` takes a
 section's lines from `sectionLines` (`tocSections.ts`) and copies what the surface already

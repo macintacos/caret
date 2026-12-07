@@ -1,8 +1,15 @@
 // The plan text is agent-authored, so its raw-HTML tokens are sanitized; caret's
 // own markup and attributes are built outside the sanitizer, from marked's tokens.
-import { Marked, type Token, type Tokens } from "marked";
+import {
+  Marked,
+  type MarkedExtension,
+  type Token,
+  type TokenizerExtension,
+  type Tokens,
+} from "marked";
 import { FilterXSS } from "xss";
 
+import { PATH_CHARS } from "$lib/diffview/fileRefs.ts";
 import { IMAGE_ATTRIBUTES } from "$lib/diffview/inlineImages.ts";
 import { fenceGrammar } from "$lib/diffview/languages.ts";
 import { isSafeUrl } from "$lib/diffview/links.ts";
@@ -60,7 +67,7 @@ interface SourceLineToken {
   code: boolean;
 }
 
-const marked = new Marked({
+const PLAN_MARKED: MarkedExtension = {
   gfm: true,
   breaks: false,
   extensions: [
@@ -96,7 +103,58 @@ const marked = new Marked({
       return `<input type="checkbox" disabled data-task="${state}"${checked ? " checked" : ""}> `;
     },
   },
-});
+};
+
+const marked = new Marked(PLAN_MARKED);
+
+const PATH_CHAR = `[${PATH_CHARS}]`;
+const PATH_CHAR_RE = new RegExp(PATH_CHAR);
+// The delimiters a path's characters can spell: emphasis and GFM strikethrough.
+const DELIMITERS = /[_~]/g;
+// A word character keeps the masked source's width and opens or closes no run, as in
+// marked's own masks.
+const MASK_CHAR = "a";
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Matches each of `literals` standing alone, the reference scan's own boundary: no
+ * path character before it, and after it nothing but the full stops a prose scan
+ * leaves outside a reference. A failed lookahead retries the next alternative at the
+ * same position, so a literal that prefixes another never hides it. */
+function standaloneRe(literals: ReadonlySet<string>, flags: string): RegExp {
+  const alternatives = [...literals].map(escapeRegExp).join("|");
+  return new RegExp(`(?<!${PATH_CHAR})(?:${alternatives})(?=\\.*(?!${PATH_CHAR}))`, flags);
+}
+
+/** The plan's marked, holding each of `literals` as the text it is. A literal is lexed
+ * as one text token before emphasis or strikethrough can open inside it; and since
+ * marked finds an earlier opener's closer in the source its `emStrongMask` hook
+ * returns, a delimiter masked there closes nothing. */
+function markedWith(literals: ReadonlySet<string>): Marked {
+  if (literals.size === 0) return marked;
+  const anywhere = standaloneRe(literals, "g");
+  const leading = standaloneRe(literals, "y");
+  const literal: TokenizerExtension = {
+    name: "pathLiteral",
+    level: "inline",
+    start: (src) => src.search(anywhere),
+    tokenizer(src, tokens) {
+      const before = tokens.at(-1)?.raw.at(-1) ?? "";
+      leading.lastIndex = 0;
+      const run = leading.exec(src)?.[0];
+      if (run === undefined || PATH_CHAR_RE.test(before)) return undefined;
+      return { type: "text", raw: run, text: run };
+    },
+  };
+  return new Marked(PLAN_MARKED, {
+    extensions: [literal],
+    hooks: {
+      emStrongMask: (src) => src.replace(anywhere, (run) => run.replace(DELIMITERS, MASK_CHAR)),
+    },
+  });
+}
 
 function liftSlashedTask(token: Token): void {
   if (token.type !== "list_item" || token.task) return;
@@ -227,16 +285,22 @@ function markSourceLines(
 /** Renders a plan version's stored text for the preview. The HTML is safe for `{@html}`,
  * and each span indexes the text comment anchors use. A `[/]` task carries
  * `data-task="slashed"` but not `indeterminate`, which has no attribute form, so whoever
- * mounts the HTML sets the property. */
-export function renderPlanMarkdown(text: string): RenderedPlan {
-  const tokens = marked.lexer(text);
-  marked.walkTokens(tokens, liftSlashedTask);
+ * mounts the HTML sets the property. `resolved` are the file references the daemon
+ * confirmed, as the text they show: each renders as that text, never as the emphasis
+ * or strikethrough its characters spell. */
+export function renderPlanMarkdown(
+  text: string,
+  resolved: ReadonlySet<string> = new Set(),
+): RenderedPlan {
+  const parser = markedWith(resolved);
+  const tokens = parser.lexer(text);
+  parser.walkTokens(tokens, liftSlashedTask);
   let html = "";
   const blocks: SourceSpan[] = [];
   const codeLanguages = new Map<number, string>();
   let line = 1;
   for (const token of tokens) {
-    const blockHtml = marked.parser(markSourceLines([token], line, codeLanguages));
+    const blockHtml = parser.parser(markSourceLines([token], line, codeLanguages));
     if (blockHtml !== "") {
       const span = {
         start: line + leadingNewlines(token.raw),

@@ -6,7 +6,7 @@ import type { FileRefSpan, FileRefSpanMap } from "$lib/diffview/fileRefs.ts";
 import { tagFileRefTokens } from "$lib/diffview/fileRefTag.ts";
 import { decorateInlineRuns } from "$lib/diffview/inlineDecorate.ts";
 import type { InlineSpan, InlineSpanMap } from "$lib/diffview/inlineSpans.ts";
-import { buildLinkLayer } from "$lib/diffview/links.ts";
+import { buildLinkLayer, claimResolved } from "$lib/diffview/links.ts";
 import { tokenChildren } from "$lib/diffview/rowTokens.ts";
 
 // decorateInlineRuns splits a row's shiki tokens at every inline-run boundary
@@ -437,6 +437,43 @@ test("draws a path spelling emphasis as one reference token", () => {
   expect(host.querySelectorAll("[data-md]").length).toBe(0);
   tagFileRefTokens(host, layer.fileRefs);
   expect(fileRefs(host)).toEqual([path]);
+});
+
+/** `edit (a/__init__.py) first` as shiki's markdown grammar tokenizes it: the
+ * strong markers and their content are tokens of their own, each in its own ink. */
+function shikiSplitDunderRow(): HTMLElement {
+  const r = row(1, ["edit (a/", "__", "init", "__", ".py) first"]);
+  const inks = ["--diffs-token-dark:#fff", "--diffs-token-dark:#888", "--diffs-token-dark:#d76"];
+  for (const [i, ink] of [0, 1, 2, 1, 0].entries()) {
+    r.children[i]?.setAttribute("style", inks[ink] ?? "");
+  }
+  return r;
+}
+
+const DUNDER_REF = refMap([
+  [1, [{ startCol: 6, endCol: 19, path: "a/__init__.py", kind: "file" }]],
+]);
+
+test("draws a resolved path that shiki split on its emphasis as one plain token", () => {
+  const runs = claimResolved(buildLinkLayer("edit (a/__init__.py) first"), DUNDER_REF);
+  host = root(shikiSplitDunderRow());
+  decorateInlineRuns(host, runs, DUNDER_REF);
+  tagFileRefTokens(host, DUNDER_REF);
+  const ref = host.querySelector("[data-file-ref]");
+  expect(pieces(host).map((p) => p.text)).toEqual(["edit (", "a/__init__.py", ") first"]);
+  expect(ref?.textContent).toBe("a/__init__.py");
+  expect(ref?.hasAttribute("style")).toBe(false);
+});
+
+test("a second pass over a fused reference mutates no nodes", () => {
+  const runs = claimResolved(buildLinkLayer("edit (a/__init__.py) first"), DUNDER_REF);
+  host = root(shikiSplitDunderRow());
+  decorateInlineRuns(host, runs, DUNDER_REF);
+  const observer = new MutationObserver(() => {});
+  observer.observe(host, { childList: true, subtree: true, characterData: true });
+  decorateInlineRuns(host, runs, DUNDER_REF);
+  expect(observer.takeRecords()).toEqual([]);
+  observer.disconnect();
 });
 
 test("keeps the code pill on a prose label that cites a path", () => {
