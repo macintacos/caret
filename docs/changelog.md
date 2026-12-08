@@ -3,6 +3,31 @@
 Every caret release, newest first, as its
 [GitHub Release](https://github.com/macintacos/caret/releases) describes it.
 
+## v1.11.3
+
+Released 2026-12-08 ·
+[GitHub release](https://github.com/macintacos/caret/releases/tag/v1.11.3)
+
+caret 1.11.3 fixes file paths whose names spell markdown: `app/__init__.py` no longer
+turns bold in the preview. It also gives a path written straight into a sentence the same
+open-file icon a path in backticks gets.
+
+### Changed
+
+- A plan's file references no longer need backticks or parentheses: a path written
+    straight into the text, such as `edit src/mail/send.ts next`, gets the open-file icon
+    when it exists in the project. Outside backticks a path still needs a `/` or a `.`,
+    and a link's label opens the link's target.
+
+### Fixed
+
+- A file path that spells markdown shows exactly as written in both views:
+    `app/__init__.py` keeps its underscores instead of turning bold in the preview, and
+    the source view chips the whole path rather than only its directory. Text that names
+    no file still renders as markdown.
+
+**Full Changelog**: https://github.com/macintacos/caret/compare/v1.11.2...v1.11.3
+
 ## v1.11.2
 
 Released 2026-12-04 ·
