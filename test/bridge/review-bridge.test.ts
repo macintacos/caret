@@ -103,6 +103,12 @@ test("buildEnvelope emits approve_variants only when given", () => {
   expect("approve_variants" in JSON.parse(buildEnvelope("# P", {}))).toBe(false);
 });
 
+test("buildEnvelope emits the session's skills only when given", () => {
+  const skills = [{ name: "init", origin: "command", description: "Create AGENTS.md" }];
+  expect(JSON.parse(buildEnvelope("# P", { skills })).skills).toEqual(skills);
+  expect("skills" in JSON.parse(buildEnvelope("# P", {}))).toBe(false);
+});
+
 test("parseDecision drops a blank note on an allow", () => {
   expect(parseDecision(`{"behavior":"allow","feedback":"  "}`)).toEqual({ behavior: "allow" });
 });

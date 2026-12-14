@@ -50,7 +50,14 @@ type FakeOpts = {
   /** Hosts ≥ 2.0.29 expose `permission.assert`; omitted, the fake is an older host. */
   assert?: (input: AssertCall) => Promise<void>;
   switchAgent?: (input: { sessionID: string; agent: string }) => Promise<void>;
+  /** The host's skill and command lists; omitted, the fake is a host without them. */
+  skills?: (directory: string | undefined) => Promise<HostSkill[]>;
+  commands?: (directory: string | undefined) => Promise<HostCommand[]>;
 };
+
+type HostSkill = { id: string; name: string; description?: string; path: string; content: string };
+type HostCommand = { name: string; description?: string };
+type ListInput = { location?: { directory?: string } };
 
 type AssertCall = { sessionID: string; agent?: string; action: string; resources: string[] };
 
@@ -99,6 +106,20 @@ function fakeContext(opts: FakeOpts = {}) {
       }),
     },
     ...(opts.assert && { permission: { assert: opts.assert } }),
+    ...(opts.skills && {
+      skill: {
+        list: async (input?: ListInput) => ({
+          data: await opts.skills?.(input?.location?.directory),
+        }),
+      },
+    }),
+    ...(opts.commands && {
+      command: {
+        list: async (input?: ListInput) => ({
+          data: await opts.commands?.(input?.location?.directory),
+        }),
+      },
+    }),
   };
   return { ctx: ctx as unknown as Plugin.Context, tools, hooks, updates, switches };
 }
@@ -706,4 +727,69 @@ test("switchAgent: an aborted Approve & build review never switches", async () =
   const { tool, switches } = await setupWith(stubRunner(BUILD));
   await tool.execute({ plan: "# P" }, toolContext({ signal: controller.signal }));
   expect(switches).toEqual([]);
+});
+
+// --- the session's skills ---
+
+/** The envelope `caret review` received on stdin. */
+function envelopeOf(stdin: string | undefined): Record<string, unknown> {
+  return JSON.parse(stdin ?? "{}") as Record<string, unknown>;
+}
+
+test("execute reports the host's skills and commands for the session directory", async () => {
+  let stdin: string | undefined;
+  const listed: Array<string | undefined> = [];
+  const { tool } = await setupWith(
+    stubRunner(ALLOW, (_command, _env, input) => {
+      stdin = input;
+    }),
+    {
+      directory: "/proj/pkg",
+      skills: async (directory) => {
+        listed.push(directory);
+        return [
+          {
+            id: "opencode",
+            name: "OpenCode",
+            description: "About OpenCode",
+            path: "skill://opencode/SKILL.md",
+            content: "body",
+          },
+          {
+            id: "git",
+            name: "git",
+            path: "/h/.config/opencode/skills/git/SKILL.md",
+            content: "body",
+          },
+        ];
+      },
+      commands: async () => [{ name: "init", description: "Create AGENTS.md" }],
+    },
+  );
+  await tool.execute({ plan: "# P" }, toolContext());
+  expect(listed).toEqual(["/proj/pkg"]);
+  expect(envelopeOf(stdin).skills).toEqual([
+    { name: "init", origin: "command", description: "Create AGENTS.md" },
+    { name: "opencode", origin: "built-in", description: "About OpenCode" },
+    { name: "git", origin: "skill" },
+  ]);
+});
+
+test("a host that cannot list its skills still reviews, reporting none", async () => {
+  let stdin: string | undefined;
+  const capture = stubRunner(ALLOW, (_command, _env, input) => {
+    stdin = input;
+  });
+  const failing = await setupWith(capture, {
+    skills: async () => Promise.reject(new Error("no skills")),
+    commands: async () => [],
+  });
+  expect(await failing.tool.execute({ plan: "# P" }, toolContext())).toMatchObject({
+    content: approvedMessage(),
+  });
+  expect("skills" in envelopeOf(stdin)).toBe(false);
+
+  const older = await setupWith(capture);
+  await older.tool.execute({ plan: "# P" }, toolContext());
+  expect("skills" in envelopeOf(stdin)).toBe(false);
 });

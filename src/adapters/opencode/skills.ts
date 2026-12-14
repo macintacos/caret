@@ -19,7 +19,8 @@
 // Claude-compatible `.claude/skills` and `.agents/skills` roots, then its config
 // dirs' `skill/` and `skills/`, each global before the project's. Project dirs are
 // the review cwd and its ancestors up to the git root. Skills bundled inside the
-// OpenCode binary, and extra paths from the config file's `skills` key, are absent.
+// OpenCode binary, and extra paths from the config file's `skills` key, are absent
+// here; the v2 plugin reports them with the plan (`hostSkills`).
 
 import { access, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";

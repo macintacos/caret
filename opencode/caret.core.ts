@@ -16,6 +16,7 @@ import {
   buildEnvelope,
   type CaretDecision,
   decisionText,
+  type HostSkill,
   isNewer,
   PLAN_TITLE_INSTRUCTION,
   REVIEW_TOOL,
@@ -330,6 +331,9 @@ export type ReviewHost = {
   /** Optional approve-variant ids this host can honor, sent as the envelope's
    * `approve_variants`; v1 declares none. */
   approveVariants?: readonly string[];
+  /** Every skill and command the session can reach, sent as the envelope's `skills`.
+   * Resolves undefined when the host cannot say; v1 reports none. */
+  reportSkills?: () => Promise<readonly HostSkill[] | undefined>;
 };
 
 /** One review-tool call, host-neutral: subagent refusal, plan source, the `path` edit
@@ -353,6 +357,7 @@ export async function runPlanReview(
     directory: host.directory,
     planFilePath: source.planFilePath,
     approveVariants: host.approveVariants,
+    skills: await host.reportSkills?.(),
   });
   const decision = await runReviewViaCaret(envelope, {
     command: [deps.bin, "review"],

@@ -53,6 +53,23 @@ test("parseHookInput offers approve & build when the envelope declares it", () =
   expect(parse(["warp"])).toBe(undefined);
 });
 
+test("parseHookInput carries the skills the session reported, dropping malformed rows", () => {
+  const skills = [
+    { name: "init", origin: "command", description: "Create AGENTS.md" },
+    { name: "opencode", origin: "built-in" },
+    { name: "", origin: "skill" },
+    { origin: "skill" },
+    "git",
+  ];
+  expect(opencodeAdapter.parseHookInput(JSON.stringify({ skills })).sessionSkills).toEqual([
+    { name: "init", origin: "command", description: "Create AGENTS.md" },
+    { name: "opencode", origin: "built-in" },
+  ]);
+  expect(opencodeAdapter.parseHookInput(JSON.stringify({ skills: "x" })).sessionSkills).toBe(
+    undefined,
+  );
+});
+
 test("parseHookInput tolerates a payload missing every field", () => {
   expect(opencodeAdapter.parseHookInput("{}")).toEqual({
     sessionId: undefined,

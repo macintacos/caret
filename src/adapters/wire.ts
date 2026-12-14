@@ -57,6 +57,15 @@ interface CaretEnvelope {
   tool_input?: { plan?: string; planFilePath?: string };
   /** Ids of optional approve variants the host can honor. */
   approve_variants?: unknown;
+  /** The skills the host's session reported it can reach: `{name, origin, description?}`. */
+  skills?: unknown;
+}
+
+/** One skill a host reported, structurally a SessionSkill. */
+export interface ReportedSkill {
+  name: string;
+  origin: string;
+  description?: string;
 }
 
 /** The PlanInput fields a caret envelope carries (structurally a PlanInput). */
@@ -66,6 +75,20 @@ export interface EnvelopePlanInput<V> {
   plan?: string;
   planFilePath?: string;
   approveVariants?: V;
+  sessionSkills?: ReportedSkill[];
+}
+
+/** The well-formed rows of an envelope's `skills`, or undefined when it carries no
+ * list. A row missing its name or origin is dropped rather than failing the review. */
+function reportedSkills(value: unknown): ReportedSkill[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const nonEmpty = (field: unknown): field is string => typeof field === "string" && field !== "";
+  return value.flatMap((row: { name?: unknown; origin?: unknown; description?: unknown }) => {
+    if (typeof row !== "object" || row === null) return [];
+    const { name, origin, description } = row;
+    if (!nonEmpty(name) || !nonEmpty(origin)) return [];
+    return [typeof description === "string" ? { name, origin, description } : { name, origin }];
+  });
 }
 
 /** Parse a caret envelope. `declaredVariants` maps its `approve_variants` onto the
@@ -82,6 +105,7 @@ export function parseCaretEnvelope<V = never>(
     plan: envelope.tool_input?.plan,
     planFilePath: envelope.tool_input?.planFilePath,
     approveVariants: declaredVariants?.(envelope.approve_variants),
+    sessionSkills: reportedSkills(envelope.skills),
   };
 }
 

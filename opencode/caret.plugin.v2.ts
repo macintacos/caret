@@ -11,6 +11,7 @@ import { join } from "node:path";
 import {
   decisionText,
   errorMessage,
+  type HostSkill,
   nodeSpawnRunner,
   type SpawnRunner,
 } from "../bridge/review-bridge.ts";
@@ -94,6 +95,15 @@ export const APPROVE_AND_BUILD = "build";
 export const BUILD_SWITCH_FAILED =
   "caret could not switch this session to the build agent, so it is still in the plan agent. Ask the user to switch to build before implementing.";
 
+/** The location a v2 list call resolves against. */
+type ListInput = { location?: { directory?: string } };
+
+/** A skills entry as v2 lists it; a `skill://` path is one bundled into OpenCode. */
+type SkillInfo = { id: string; description?: string; path: string };
+
+/** A command as v2 lists it: the user's own, and OpenCode's built-ins. */
+type CommandInfo = { name: string; description?: string };
+
 /** The slice of v2's plugin `Context` caret uses. */
 export type SetupContext = {
   location: { directory: string; project: { directory: string } };
@@ -113,6 +123,9 @@ export type SetupContext = {
   tool: {
     transform: (callback: (tools: { add: (tool: ReviewTool) => void }) => void) => Promise<unknown>;
   };
+  /** Optional, so a host without them still reviews, reporting no skills. */
+  skill?: { list: (input?: ListInput) => Promise<{ data: SkillInfo[] }> };
+  command?: { list: (input?: ListInput) => Promise<{ data: CommandInfo[] }> };
   /** Hosts ≥ 2.0.29 only. */
   permission?: {
     assert: (input: {
@@ -123,6 +136,33 @@ export type SetupContext = {
     }) => Promise<void>;
   };
 };
+
+/** Every command and skill OpenCode offers a session in `directory`, as the review
+ * envelope carries them, or undefined when this host cannot list both. Built-ins come
+ * along with the user's own, and so do skills from the config's `skills` paths, which
+ * caret's own scan of the skill dirs never reaches. */
+export async function hostSkills(
+  ctx: Pick<SetupContext, "skill" | "command">,
+  directory: string,
+): Promise<HostSkill[] | undefined> {
+  const { skill, command } = ctx;
+  if (typeof skill?.list !== "function" || typeof command?.list !== "function") return undefined;
+  const location = { directory };
+  const [skills, commands] = await Promise.all([
+    skill.list({ location }),
+    command.list({ location }),
+  ]);
+  const described = (description: string | undefined) =>
+    description === undefined ? {} : { description };
+  return [
+    ...commands.data.map((c) => ({ name: c.name, origin: "command", ...described(c.description) })),
+    ...skills.data.map((s) => ({
+      name: s.id,
+      origin: s.path.startsWith("skill://") ? "built-in" : "skill",
+      ...described(s.description),
+    })),
+  ];
+}
 
 /** The v2 tool-call context fields caret's `execute` reads. */
 export type ToolContext = {
@@ -203,6 +243,8 @@ export function createCaretSetup(opts: {
             },
             // Only a planning session has a build agent to hand off to.
             ...(isPlanningAgent(context.agent) && { approveVariants: [APPROVE_AND_BUILD] }),
+            // Fail-open: a host that cannot list them still reviews, offering the disk's.
+            reportSkills: () => hostSkills(ctx, directory).catch(() => undefined),
           },
           { bin, run, plansDir },
         );

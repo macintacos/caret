@@ -123,6 +123,9 @@ export function readRegularFile(absPath: string): string | undefined {
 export const PLAN_TITLE_INSTRUCTION =
   "Start the plan with a single `# <title>` heading that names the change in a few words; caret shows it as the plan's title in the review UI.";
 
+/** One skill a host's session can reach, as the envelope's `skills` carries it. */
+export type HostSkill = { name: string; origin: string; description?: string };
+
 /** Build the caret review envelope `caret review` parses.
  * Mirrors the snake_case session/cwd shape the opencode adapter's parseHookInput
  * reads — both ends are caret-owned. */
@@ -133,6 +136,8 @@ export function buildEnvelope(
     directory?: string;
     planFilePath?: string;
     approveVariants?: readonly string[];
+    /** Every skill the host's session reports it can reach. */
+    skills?: readonly HostSkill[];
   },
 ): string {
   return JSON.stringify({
@@ -140,6 +145,7 @@ export function buildEnvelope(
     cwd: ctx.directory,
     tool_input: { plan, planFilePath: ctx.planFilePath },
     approve_variants: ctx.approveVariants,
+    skills: ctx.skills,
   });
 }
 
