@@ -17,6 +17,10 @@ const ApproveVariantSchema = z.object({
   description: z.string().optional(),
 });
 
+/** Past this a reported skill list is not one: a harness with thousands of skills
+ * is not one a reviewer scrolls, and the list rides every persisted review. */
+const MAX_SESSION_SKILLS = 2000;
+
 // POST /api/reviews: an incoming plan. Every field is optional and the whole
 // object falls back to {} on a non-object body, mirroring the `req.json()
 // .catch(() => ({}))` tolerance the body parser keeps — the router then defaults
@@ -41,6 +45,19 @@ export const PlanInputSchema: z.ZodType<PlanInput> = z
     // fallback renders, any acceptMode resolves) rather than failing the plan.
     approveVariants: z.array(ApproveVariantSchema).min(1).optional().catch(undefined),
     agent: z.string().min(1).optional().catch(undefined),
+    // A malformed list degrades to undefined: the review still opens, offering only
+    // what the adapter finds on disk.
+    sessionSkills: z
+      .array(
+        z.object({
+          name: z.string().min(1),
+          origin: z.string().min(1),
+          description: z.string().optional(),
+        }),
+      )
+      .max(MAX_SESSION_SKILLS)
+      .optional()
+      .catch(undefined),
   })
   .catch({});
 

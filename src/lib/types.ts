@@ -202,6 +202,8 @@ export interface Review {
   /** The agent that submitted the latest version (see PlanInput.agent). Deliberately
    * absent from ClientReview. */
   agent?: string;
+  /** The skills the latest version's session reported (see PlanInput.sessionSkills). */
+  sessionSkills?: SessionSkill[];
   createdAt: number;
   updatedAt: number;
   decision?: Decision;
@@ -267,6 +269,10 @@ export interface PlanInput {
    * One daemon serves every agent on the machine, so agent-specific answers such as
    * the `/` skill list follow this rather than the daemon's own start-up adapter. */
   agent?: string;
+  /** Every skill the submitting session reported it can reach, when its host reports
+   * one: the Claude adapter reads it from the session transcript, and the OpenCode v2
+   * plugin asks OpenCode. The daemon adds these to what the adapter finds on disk. */
+  sessionSkills?: SessionSkill[];
 }
 
 /** Result of routing an incoming plan through the threading state machine. */
@@ -395,6 +401,14 @@ export interface SkillRef {
    * it so two sources offering the same bare name are told apart rather than one
    * silently winning. Which labels exist is each adapter's own business. */
   origin: string;
+}
+
+/** A skill the submitting agent's own session reported it can reach — including the
+ * ones no skills dir holds, such as skills built into the host or served remotely.
+ * Carries the description the host gave, which the daemon serves for a name the
+ * adapter cannot describe from disk. */
+export interface SessionSkill extends SkillRef {
+  description?: string;
 }
 
 /** Body of GET /api/reviews/:id/skill-description — one enumerated skill's own

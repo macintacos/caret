@@ -3180,6 +3180,21 @@ describe("skills route", () => {
     expect(seen).toEqual(["agent-b"]);
   });
 
+  test("adds the skills the review's own session reported, after the ones on disk", async () => {
+    await boot({ listSkills: async () => SKILLS });
+    const reported = await d.seed({
+      sessionSkills: [
+        { name: "git", origin: "session" },
+        { name: "update-config", origin: "session", description: "Configure the harness" },
+      ],
+    });
+    const plain = await d.seed({ sessionId: "other" });
+    const list = async (id: string) => (await fetch(`${base}/api/reviews/${id}/skills`)).json();
+    // A name the disk already offers keeps its disk row; the list carries no descriptions.
+    expect(await list(reported)).toEqual([...SKILLS, { name: "update-config", origin: "session" }]);
+    expect(await list(plain)).toEqual(SKILLS);
+  });
+
   test("404s when the daemon wires no skill capability", async () => {
     await boot();
     const id = await d.seed();

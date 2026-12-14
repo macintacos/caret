@@ -70,6 +70,25 @@ test("reads the description through the agent that submitted the review", async 
   expect(seen).toEqual(["agent-b"]);
 });
 
+test("falls back to the description the review's session reported", async () => {
+  await boot({
+    readSkillDescription: async (_cwd, skill) => (skill.name === "git" ? "From disk" : null),
+  });
+  const id = await d.seed({
+    sessionSkills: [
+      { name: "update-config", origin: "session", description: "Configure the harness" },
+      { name: "git", origin: "user", description: "Reported" },
+    ],
+  });
+  expect(await (await ask(id, "update-config", "session")).json()).toEqual({
+    description: "Configure the harness",
+  });
+  // The adapter's own answer wins over the reported one.
+  expect(await (await ask(id, "git", "user")).json()).toEqual({ description: "From disk" });
+  // The reported description belongs to that name AND origin only.
+  expect(await (await ask(id, "update-config", "user")).json()).toEqual({ description: null });
+});
+
 test("a skill with no description answers null, not a failure", async () => {
   await boot({ readSkillDescription: async () => null });
   const id = await d.seed();

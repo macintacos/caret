@@ -95,6 +95,7 @@ export async function routeIncomingPlan(
       r.cmux = input.cmux ?? r.cmux;
       r.approveVariants = input.approveVariants ?? r.approveVariants;
       r.agent = input.agent ?? r.agent;
+      r.sessionSkills = input.sessionSkills ?? r.sessionSkills;
       // Re-pended and awaiting a fresh decision: clear any decision already
       // recorded (a rejection; pending has none) so the daemon's /decision
       // handler waits for the next one instead of re-serving a stale deny.
@@ -127,6 +128,7 @@ export async function routeIncomingPlan(
     cmux: input.cmux,
     approveVariants: input.approveVariants,
     agent: input.agent,
+    sessionSkills: input.sessionSkills,
     versions: [{ version: 1, plan, annotations: [], agentCopyMatches, createdAt: now }],
     createdAt: now,
     updatedAt: now,

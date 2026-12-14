@@ -67,6 +67,7 @@ import { listDirectory } from "@/plan/directory.ts";
 import { isFileTooLargeToPreview, readFileExcerpt, resolveInCwd } from "@/plan/excerpt.ts";
 import { searchFiles } from "@/plan/file-search.ts";
 import { createDecisions } from "@/review/decisions.ts";
+import { reportedDescription, withSessionSkills } from "@/review/session-skills.ts";
 import { type ReviewStats, verdictOf } from "@/review/stats.ts";
 import type { Store } from "@/review/store.ts";
 import { routeIncomingPlan } from "@/review/threading.ts";
@@ -1013,7 +1014,7 @@ export function createServer(opts: CreateServerOptions): CaretServer {
     if (!cfg.listSkills) return notFound();
     const r = store.get(id);
     if (!r) return notFound();
-    const skills = await cfg.listSkills(r.cwd, r.agent);
+    const skills = withSessionSkills(await cfg.listSkills(r.cwd, r.agent), r.sessionSkills);
     route.log.debug("request", "skills listed", { count: skills.length });
     return Response.json(skills);
   }
@@ -1042,11 +1043,10 @@ export function createServer(opts: CreateServerOptions): CaretServer {
     const r = store.get(id);
     if (!r) return notFound();
     const params = new URL(req.url).searchParams;
-    const description = await cfg.readSkillDescription(
-      r.cwd,
-      { name: params.get("name") ?? "", origin: params.get("origin") ?? "" },
-      r.agent,
-    );
+    const skill = { name: params.get("name") ?? "", origin: params.get("origin") ?? "" };
+    const description =
+      (await cfg.readSkillDescription(r.cwd, skill, r.agent)) ??
+      reportedDescription(r.sessionSkills, skill);
     route.log.debug("request", "skill description read", { found: description !== null });
     return Response.json({ description } satisfies SkillDescriptionResponse);
   }
