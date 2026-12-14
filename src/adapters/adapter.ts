@@ -4,7 +4,7 @@
 // hands it raw hook stdin and gets back a core `PlanInput`. The dependency runs
 // one way: an adapter imports core types, never the reverse.
 
-import type { ApproveVariant, Decision, PlanInput, SkillRef } from "@/lib/types.ts";
+import type { ApproveVariant, Decision, PlanInput, SessionSkill, SkillRef } from "@/lib/types.ts";
 
 export type { ApproveVariant };
 
@@ -101,4 +101,13 @@ export interface AgentAdapter {
    * renders as "no description"; so is a name no root answers to. Never throws.
    */
   readSkillDescription(cwd: string, skill: SkillRef): Promise<string | null>;
+
+  /**
+   * Every skill the submitting session reports it can reach, read from what its hook
+   * names — for a host whose hook points at a session record rather than carrying the
+   * list in its own payload. `caret review` calls it once per review, with the raw hook
+   * stdin. Undefined when the hook names no record or it holds no list; never rejects.
+   * Absent on an adapter whose host sends the list in the envelope itself.
+   */
+  readSessionSkills?(stdin: string): Promise<SessionSkill[] | undefined>;
 }

@@ -14,10 +14,11 @@
 //
 // SCOPE: Claude's SKILLS, not everything its `/` menu lists. Slash commands
 // (`~/.claude/commands/*.md`, and a plugin's `commands/`) and the skills bundled inside
-// the Claude Code client are all absent. caret's own `/caret` is a plugin skill, so
-// `caret:caret` is listed. The line is that a skill is model-invocable from the plan a
-// reviewer is writing, while a command is a client-side prompt macro the agent
-// cannot reach mid-turn. Worth naming because the OpenCode adapter lists its commands
+// the Claude Code client are all absent here; transcript.ts adds the session's own
+// listing, built-ins included, to a plan-mode review. caret's own `/caret` is a plugin
+// skill, so `caret:caret` is listed. The line is that a skill is model-invocable from
+// the plan a reviewer is writing, while a command is a client-side prompt macro the
+// agent cannot reach mid-turn. Worth naming because the OpenCode adapter lists its commands
 // beside its skills.
 //
 // Plugin skills come from Claude's own registry rather than from a glob of the

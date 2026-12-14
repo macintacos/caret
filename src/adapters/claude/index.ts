@@ -7,8 +7,9 @@ import { APPROVE_VARIANTS } from "@/adapters/claude/approve.ts";
 import { toHookOutput } from "@/adapters/claude/feedback.ts";
 import { readClaudeInstallState } from "@/adapters/claude/install.ts";
 import { readClaudeSkillDescription, readClaudeSkills } from "@/adapters/claude/skills.ts";
+import { readTranscriptSkills } from "@/adapters/claude/transcript.ts";
 import { parseHookStdin, permissionRequestDenyLine } from "@/adapters/wire.ts";
-import type { Decision, PlanInput, SkillRef } from "@/lib/types.ts";
+import type { Decision, PlanInput, SessionSkill, SkillRef } from "@/lib/types.ts";
 
 /** The shape of the PermissionRequest/ExitPlanMode hook stdin Claude Code pipes
  * to `caret review`. Every field is optional: a payload missing any of them
@@ -17,6 +18,8 @@ import type { Decision, PlanInput, SkillRef } from "@/lib/types.ts";
 interface HookStdin {
   session_id?: string;
   cwd?: string;
+  /** The session transcript, which records the skills the session can reach. */
+  transcript_path?: string;
   // planFilePath is the plan file Claude Code names alongside `plan`. caret reviews
   // that file's contents in preference to `plan`, and rewrites the file with the
   // canonical text so the agent's copy matches the review.
@@ -67,5 +70,17 @@ export const claudeAdapter: AgentAdapter = {
 
   readSkillDescription(cwd: string, skill: SkillRef): Promise<string | null> {
     return readClaudeSkillDescription(cwd, skill);
+  },
+
+  // The hook names the session's transcript, which lists every skill the session is
+  // offered — built-in and remote ones included, which no skills dir holds.
+  async readSessionSkills(stdin: string): Promise<SessionSkill[] | undefined> {
+    let path: unknown;
+    try {
+      path = parseHookStdin<HookStdin>(stdin).transcript_path;
+    } catch {
+      return undefined;
+    }
+    return typeof path === "string" && path !== "" ? readTranscriptSkills(path) : undefined;
   },
 };

@@ -6,6 +6,7 @@ import {
   browserOpenCmd,
   declareApproveVariants,
   notesAppendTarget,
+  reportSessionSkills,
   reviewHookInput,
   reviewUrlLine,
 } from "@/commands/review.ts";
@@ -150,4 +151,19 @@ test("declareApproveVariants keeps a list the input declares", () => {
 test("declareApproveVariants stamps the fallback when the input declares none", () => {
   const input: PlanInput = { plan: "p", sessionId: "s" };
   expect(declareApproveVariants(input, FALLBACK).approveVariants).toEqual(FALLBACK);
+});
+
+const REPORTED = [{ name: "dataviz", origin: "session" }];
+
+test("reportSessionSkills stamps what the session reported onto the input", () => {
+  const parsed = reportSessionSkills({ input: { plan: "p" } }, REPORTED);
+  expect("input" in parsed && parsed.input.sessionSkills).toEqual(REPORTED);
+});
+
+test("reportSessionSkills keeps a list the input already carries, and a parse error", () => {
+  const own = [{ name: "init", origin: "command" }];
+  const parsed = reportSessionSkills({ input: { plan: "p", sessionSkills: own } }, REPORTED);
+  expect("input" in parsed && parsed.input.sessionSkills).toEqual(own);
+  const failed = { error: new Error("bad stdin") };
+  expect(reportSessionSkills(failed, REPORTED)).toBe(failed);
 });

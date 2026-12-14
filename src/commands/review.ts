@@ -17,7 +17,7 @@ import { ensureDaemon, prodEnsureDeps, SUPERVISOR_WINDOW_MS } from "@/daemon/lif
 import { readToken } from "@/daemon/token.ts";
 import { readCmuxPane } from "@/lib/cmux.ts";
 import { logError, logInfo, logWarn } from "@/lib/log.ts";
-import type { ApproveVariant, Decision, PlanInput } from "@/lib/types.ts";
+import type { ApproveVariant, Decision, PlanInput, SessionSkill } from "@/lib/types.ts";
 import { appendReviewerNotesToPlanFile, readPlanFile } from "@/plan/canonical-file.ts";
 import {
   expireAbandoned,
@@ -118,6 +118,16 @@ export async function reviewHookInput(
   return { decision: await runReview({ input }, deps), input };
 }
 
+/** `parsed` carrying `reported` as the skills its session can reach — unless the input
+ * already carries its own list, from a host that sends it in the envelope. */
+export function reportSessionSkills(
+  parsed: ParsedHookInput,
+  reported: SessionSkill[] | undefined,
+): ParsedHookInput {
+  if ("error" in parsed || reported === undefined || parsed.input.sessionSkills) return parsed;
+  return { input: { ...parsed.input, sessionSkills: reported } };
+}
+
 /** Stamps `adapterVariants` on an input that declares none. */
 export function declareApproveVariants(
   input: PlanInput,
@@ -186,14 +196,16 @@ export async function runReviewSubcommand(): Promise<void> {
   deps.onPosted = (handle) => {
     posted = handle;
   };
+  const parsed = parseHook(
+    (raw) => ({
+      ...declareApproveVariants(adapter.parseHookInput(raw), adapter.approveVariants),
+      agent: adapter.id,
+    }),
+    stdin,
+  );
+  const reported = await adapter.readSessionSkills?.(stdin);
   const { decision: out, input } = await reviewHookInput(
-    parseHook(
-      (raw) => ({
-        ...declareApproveVariants(adapter.parseHookInput(raw), adapter.approveVariants),
-        agent: adapter.id,
-      }),
-      stdin,
-    ),
+    reportSessionSkills(parsed, reported),
     deps,
     readPlanFile,
   );
