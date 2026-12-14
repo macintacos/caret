@@ -1,24 +1,29 @@
-// OpenCode's command enumerator: the names a reviewer may cite in feedback, for
-// the feedback editors' `/` completion (EXC-1176). OpenCode has no "skills" of its
-// own — its `/` menu IS its commands — so this is the OpenCode answer to the same
-// question, in the same best-effort, strictly read-only posture as install.ts.
+// OpenCode's skill enumerator: the names a reviewer may cite in feedback, for the
+// feedback editors' `/` completion (EXC-1176). Two kinds of name, in the same
+// best-effort, strictly read-only posture as install.ts: OpenCode's commands, and
+// the skills it loads.
 //
-// The enumeration reads file NAMES only; a command's markdown is never opened, so
-// nothing a command author wrote reaches the UI on that route.
-// `readOpencodeCommandDescription` is a SECOND, on-demand route beside it that
-// DOES open one command's file, for the reviewer who highlighted that one name and
-// asked what it is — only its frontmatter `description` crosses, never its body
-// (EXC-1186). The reviewed project's cwd plays no part in either: OpenCode's
-// commands are config-dir-rooted, which is why neither takes one.
+// The enumerations read file and directory NAMES only; nothing a command or skill
+// author wrote reaches the UI on that route. The description readers are a SECOND,
+// on-demand route that DOES open one file, for the reviewer who highlighted that
+// one name and asked what it is — only its frontmatter `description` crosses,
+// never its body (EXC-1186).
 //
-// Both the canonical `commands/` and the legacy singular `command/` are read,
-// because OpenCode loads out of either (paths.ts § COMMAND_DIRNAME) and the
-// question here is what the agent can reach, not what caret wrote — a user's own
-// `command/foo.md` is a live `/foo`. On a name collision the canonical dir wins,
-// matching caret's own write preference.
+// Commands are config-dir-rooted. Both the canonical `commands/` and the legacy
+// singular `command/` are read, because OpenCode loads out of either (paths.ts §
+// COMMAND_DIRNAME) and the question here is what the agent can reach, not what caret
+// wrote — a user's own `command/foo.md` is a live `/foo`. On a name collision the
+// canonical dir wins, matching caret's own write preference.
+//
+// Skills mirror OpenCode v2's own discovery (checked against 2.5.1): its
+// Claude-compatible `.claude/skills` and `.agents/skills` roots, then its config
+// dirs' `skill/` and `skills/`, each global before the project's. Project dirs are
+// the review cwd and its ancestors up to the git root. Skills bundled inside the
+// OpenCode binary, and extra paths from the config file's `skills` key, are absent.
 
-import { readdir } from "node:fs/promises";
-import { sep } from "node:path";
+import { access, readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { commandDirs, opencodeConfigDir } from "@/adapters/opencode/paths.ts";
 import { containedFile, descriptionOf } from "@/lib/skill-doc.ts";
@@ -77,4 +82,146 @@ export async function readOpencodeCommandDescription(name: string): Promise<stri
     if (abs !== null) return descriptionOf(abs);
   }
   return null;
+}
+
+/** The file whose presence makes a directory a skill. */
+const SKILL_FILE = "SKILL.md";
+
+/** How many levels below a root OpenCode looks for a SKILL.md. */
+const MAX_SKILL_DEPTH = 6;
+
+/** A directory entry, with a symlink resolved to what it points at. */
+interface Entry {
+  name: string;
+  path: string;
+  kind: "file" | "dir" | "other";
+}
+
+/** The entries of `dir` OpenCode's skill scan looks at: everything but dot-names
+ * and `node_modules`. Empty when `dir` is absent or unreadable. */
+async function scanEntries(dir: string): Promise<Entry[]> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const visible = names.filter((name) => !name.startsWith(".") && name !== "node_modules");
+  return Promise.all(
+    visible.map(async (name): Promise<Entry> => {
+      const path = join(dir, name);
+      const info = await stat(path).catch(() => null);
+      const kind = info?.isFile() ? "file" : info?.isDirectory() ? "dir" : "other";
+      return { name, path, kind };
+    }),
+  );
+}
+
+/** The skill documents under `root`, found the way OpenCode's own scan finds them:
+ * a directory holding a SKILL.md is one skill and is not descended into, and a
+ * `.md` file directly in the root is a skill too. Breadth-first, to the same depth
+ * OpenCode stops at. */
+async function skillFilesUnder(root: string): Promise<string[]> {
+  const found: string[] = [];
+  const queue = [{ dir: root, depth: 0 }];
+  for (const { dir, depth } of queue) {
+    const entries = await scanEntries(dir);
+    const doc = entries.find((e) => e.kind === "file" && e.name === SKILL_FILE);
+    if (doc) {
+      found.push(doc.path);
+      continue;
+    }
+    if (depth === 0) {
+      found.push(
+        ...entries.filter((e) => e.kind === "file" && e.name.endsWith(".md")).map((e) => e.path),
+      );
+    }
+    if (depth < MAX_SKILL_DEPTH) {
+      queue.push(
+        ...entries.filter((e) => e.kind === "dir").map((e) => ({ dir: e.path, depth: depth + 1 })),
+      );
+    }
+  }
+  return found.sort();
+}
+
+/** The id OpenCode gives the skill document at `file` under `root`: a top-level
+ * `.md` file is named by its basename, a SKILL.md by its directory. */
+function skillId(root: string, file: string): string {
+  return dirname(file) === root && basename(file) !== SKILL_FILE
+    ? basename(file, ".md")
+    : basename(dirname(file));
+}
+
+async function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** `cwd` and its ancestors up to the git root that holds it (or the filesystem
+ * root outside a repository), outermost first. */
+async function projectDirs(cwd: string): Promise<string[]> {
+  const dirs: string[] = [];
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    dirs.push(dir);
+    if (dirname(dir) === dir || (await exists(join(dir, ".git")))) break;
+  }
+  return dirs.reverse();
+}
+
+/** Every root OpenCode loads skills from for a session in `cwd`, lowest
+ * precedence first: a later root's skill replaces an earlier one's of the same id. */
+async function skillRoots(cwd: string, home: string): Promise<string[]> {
+  const project = await projectDirs(cwd);
+  const each = (dirs: string[], sub: string) => dirs.map((dir) => join(dir, sub));
+  const compatible = [
+    join(home, ".claude"),
+    ...each(project, ".claude"),
+    join(home, ".agents"),
+    ...each(project, ".agents"),
+  ];
+  const config = [opencodeConfigDir(), ...each(project, ".opencode")];
+  return [
+    ...each(compatible, "skills"),
+    ...config.flatMap((dir) => [join(dir, "skill"), join(dir, "skills")]),
+  ];
+}
+
+/** Each skill id OpenCode loads for a session in `cwd`, mapped to the document
+ * that wins it. */
+async function skillDocs(cwd: string, home: string): Promise<Map<string, string>> {
+  const roots = await skillRoots(cwd, home);
+  const perRoot = await Promise.all(roots.map(skillFilesUnder));
+  const docs = new Map<string, string>();
+  roots.forEach((root, i) => {
+    for (const file of perRoot[i] ?? []) docs.set(skillId(root, file), file);
+  });
+  return docs;
+}
+
+/**
+ * Every skill an OpenCode session in `cwd` loads, named by the id OpenCode gives
+ * it. Sorted by name, one entry per name. Never throws: an absent or unreadable
+ * root contributes nothing.
+ */
+export async function readOpencodeSkills(cwd: string, home = homedir()): Promise<SkillRef[]> {
+  const names = [...(await skillDocs(cwd, home)).keys()].sort();
+  return names.map((name): SkillRef => ({ name, origin: "skill" }));
+}
+
+/**
+ * One skill's own `description`, read from the document OpenCode would load for
+ * that name — null when it has none or no root offers the name. `name` arrives
+ * from the browser but only selects among documents the scan itself found, so it
+ * never becomes part of a path.
+ */
+export async function readOpencodeSkillDescription(
+  cwd: string,
+  name: string,
+  home = homedir(),
+): Promise<string | null> {
+  const doc = (await skillDocs(cwd, home)).get(name);
+  return doc === undefined ? null : descriptionOf(doc);
 }

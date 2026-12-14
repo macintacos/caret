@@ -13,6 +13,8 @@ import { readOpencodeInstallState } from "@/adapters/opencode/install.ts";
 import {
   readOpencodeCommandDescription,
   readOpencodeCommands,
+  readOpencodeSkillDescription,
+  readOpencodeSkills,
 } from "@/adapters/opencode/skills.ts";
 import { flatDenyLine, parseCaretEnvelope } from "@/adapters/wire.ts";
 import type { Decision, PlanInput, SkillRef } from "@/lib/types.ts";
@@ -37,16 +39,15 @@ export const opencodeAdapter: AgentAdapter = {
     return readOpencodeInstallState();
   },
 
-  // OpenCode's `/` menu is its commands, and they are config-dir-rooted — the
-  // review's cwd plays no part, so this drops the parameter the interface offers.
-  listSkills(): Promise<SkillRef[]> {
-    return readOpencodeCommands();
+  // Commands first, then skills: a command and a skill may share a name, and the
+  // origin keeps the two rows apart.
+  async listSkills(cwd: string): Promise<SkillRef[]> {
+    const [commands, skills] = await Promise.all([readOpencodeCommands(), readOpencodeSkills(cwd)]);
+    return [...commands, ...skills];
   },
 
-  // Config-dir-rooted for the same reason, so the cwd goes unread here too. Every
-  // command carries the one origin this adapter has, which is why only the name
-  // travels on from the row.
-  readSkillDescription(_cwd: string, skill: SkillRef): Promise<string | null> {
+  readSkillDescription(cwd: string, skill: SkillRef): Promise<string | null> {
+    if (skill.origin === "skill") return readOpencodeSkillDescription(cwd, skill.name);
     return readOpencodeCommandDescription(skill.name);
   },
 };

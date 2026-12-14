@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import {
   readOpencodeCommandDescription,
   readOpencodeCommands,
+  readOpencodeSkillDescription,
+  readOpencodeSkills,
 } from "@/adapters/opencode/skills.ts";
 
 // OpenCode names a command by its path under `commands/` minus the `.md`, which
@@ -130,4 +132,91 @@ test("refuses a name that climbs out of the command dirs", async () => {
   await mkdir(join(tmp, "opencode"), { recursive: true });
   await writeFile(join(tmp, "opencode", "escapee.md"), "---\ndescription: Outside\n---\n");
   expect(await readOpencodeCommandDescription("../escapee")).toBeNull();
+});
+
+// --- skills (OpenCode v2) ---
+//
+// OpenCode loads skills from its Claude-compatible roots (`~/.claude/skills`,
+// `~/.agents/skills`, and the project's `.claude/skills`/`.agents/skills`) and from
+// its own config dirs (`skill/` and `skills/` under the global config dir and each
+// project `.opencode/`). Under a root, a directory holding a SKILL.md is one skill,
+// named by that directory, at any depth up to six; a `.md` file directly in the
+// root is a skill too; dot-dirs are skipped. A later root wins a shared name.
+
+/** Write a skill document at `<root>/<rel>` with an optional description. */
+async function seedDoc(root: string, rel: string, description?: string): Promise<void> {
+  const path = join(root, rel);
+  await mkdir(dirname(path), { recursive: true });
+  const front = description === undefined ? "" : `---\ndescription: ${description}\n---\n`;
+  await writeFile(path, `${front}# a skill\n`);
+}
+
+/** A git project under the temp dir, and the review cwd inside it. */
+async function project(): Promise<{ root: string; cwd: string }> {
+  const root = join(tmp, "repo");
+  const cwd = join(root, "pkg");
+  await mkdir(join(root, ".git"), { recursive: true });
+  await mkdir(cwd, { recursive: true });
+  return { root, cwd };
+}
+
+const home = () => join(tmp, "home");
+
+test("lists skills from every root OpenCode loads", async () => {
+  const { root, cwd } = await project();
+  await seedDoc(join(tmp, "opencode", "skills"), "own/SKILL.md");
+  await seedDoc(join(tmp, "opencode", "skill"), "singular/SKILL.md");
+  await seedDoc(join(home(), ".claude", "skills"), "claude-user/SKILL.md");
+  await seedDoc(join(home(), ".agents", "skills"), "agents-user/SKILL.md");
+  await seedDoc(join(root, ".claude", "skills"), "claude-project/SKILL.md");
+  await seedDoc(join(cwd, ".agents", "skills"), "agents-nested/SKILL.md");
+  await seedDoc(join(root, ".opencode", "skills"), "opencode-project/SKILL.md");
+  expect((await readOpencodeSkills(cwd, home())).map((s) => s.name)).toEqual([
+    "agents-nested",
+    "agents-user",
+    "claude-project",
+    "claude-user",
+    "opencode-project",
+    "own",
+    "singular",
+  ]);
+});
+
+test("tags every skill with the skill origin", async () => {
+  const { cwd } = await project();
+  await seedDoc(join(tmp, "opencode", "skills"), "own/SKILL.md");
+  expect(await readOpencodeSkills(cwd, home())).toEqual([{ name: "own", origin: "skill" }]);
+});
+
+test("finds a skill nested below a root, skipping dot-dirs", async () => {
+  const { cwd } = await project();
+  const claude = join(home(), ".claude", "skills");
+  await seedDoc(claude, "synced/bucket/docx/SKILL.md");
+  await seedDoc(claude, ".trash/gone/SKILL.md");
+  expect((await readOpencodeSkills(cwd, home())).map((s) => s.name)).toEqual(["docx"]);
+});
+
+test("names a top-level markdown file by its basename, as OpenCode does", async () => {
+  const { cwd } = await project();
+  await seedDoc(join(home(), ".claude", "skills"), "README.md");
+  expect((await readOpencodeSkills(cwd, home())).map((s) => s.name)).toEqual(["README"]);
+});
+
+test("stops at the git root rather than walking further up", async () => {
+  const { cwd } = await project();
+  await seedDoc(join(tmp, ".claude", "skills"), "above-repo/SKILL.md");
+  expect(await readOpencodeSkills(cwd, home())).toEqual([]);
+});
+
+test("offers a name once, described by the root OpenCode prefers", async () => {
+  const { cwd } = await project();
+  await seedDoc(join(home(), ".claude", "skills"), "git/SKILL.md", "From Claude");
+  await seedDoc(join(tmp, "opencode", "skills"), "git/SKILL.md", "From OpenCode");
+  expect(await readOpencodeSkills(cwd, home())).toEqual([{ name: "git", origin: "skill" }]);
+  expect(await readOpencodeSkillDescription(cwd, "git", home())).toBe("From OpenCode");
+});
+
+test("yields null for a skill that does not exist", async () => {
+  const { cwd } = await project();
+  expect(await readOpencodeSkillDescription(cwd, "nope", home())).toBeNull();
 });

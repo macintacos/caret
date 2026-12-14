@@ -17,8 +17,8 @@
 // the Claude Code client are all absent. caret's own `/caret` is a plugin skill, so
 // `caret:caret` is listed. The line is that a skill is model-invocable from the plan a
 // reviewer is writing, while a command is a client-side prompt macro the agent
-// cannot reach mid-turn. Worth naming because the OpenCode adapter enumerates
-// exactly the thing excluded here — its `/` menu IS its commands.
+// cannot reach mid-turn. Worth naming because the OpenCode adapter lists its commands
+// beside its skills.
 //
 // Plugin skills come from Claude's own registry rather than from a glob of the
 // cache tree. `installed_plugins.json` gives each plugin's installPath and the
