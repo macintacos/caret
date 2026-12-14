@@ -65,8 +65,12 @@ agent needs, so a plugin skill arrives with its plugin's name in front, as
 two sources that offer the same name. Which skills the list offers depends on the
 [agent host](../reference/glossary.md#agent-host):
 
-- Claude Code offers your own skills, the reviewed project's, and each enabled plugin's.
-- OpenCode offers its slash commands.
+- Claude Code offers your own skills, the reviewed project's, the claude.ai skills
+    synced to your signed-in account (as `/anthropic-skills:<name>`), and each enabled
+    plugin's.
+- OpenCode offers its slash commands and every skill it loads: its own `skills` folders,
+    plus the `.claude/skills` and `.agents/skills` folders it also reads, in your home
+    folder and the reviewed project.
 - pi offers its skills.
 
 caret reads the skill list once when the review opens, so a skill you add mid-review shows
