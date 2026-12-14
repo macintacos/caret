@@ -63,14 +63,17 @@ The `/` list filters as you type. Choosing a skill inserts its name in the exact
 agent needs, so a plugin skill arrives with its plugin's name in front, as
 `/superpowers:brainstorming`. Each row shows where its skill came from, which tells apart
 two sources that offer the same name. Which skills the list offers depends on the
-[agent host](../reference/glossary.md#agent-host):
+[agent host](../reference/glossary.md#agent-host) that sent the plan:
 
 - Claude Code offers your own skills, the reviewed project's, the claude.ai skills
     synced to your signed-in account (as `/anthropic-skills:<name>`), and each enabled
-    plugin's.
+    plugin's. A plan sent from plan mode adds every other skill that session lists, such
+    as the ones built into Claude Code and the ones your organization provides, marked
+    `session`.
 - OpenCode offers its slash commands and every skill it loads: its own `skills` folders,
     plus the `.claude/skills` and `.agents/skills` folders it also reads, in your home
-    folder and the reviewed project.
+    folder and the reviewed project. On OpenCode v2 the list also holds its built-in
+    commands and skills, and skills from the `skills` paths in its config file.
 - pi offers its skills.
 
 caret reads the skill list once when the review opens, so a skill you add mid-review shows
