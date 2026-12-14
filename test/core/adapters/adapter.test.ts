@@ -7,7 +7,7 @@
 import { afterEach, expect, test } from "bun:test";
 
 import type { AgentAdapter } from "@/adapters/adapter.ts";
-import { agentIds, DEFAULT_AGENT, fatalDeny, selectAdapter } from "@/adapters/index.ts";
+import { adapterFor, agentIds, DEFAULT_AGENT, fatalDeny, selectAdapter } from "@/adapters/index.ts";
 
 // A second registered id proves selection resolves more than one adapter. The id
 // is a registry key, not agent wire vocabulary, so it stays clear of the
@@ -104,6 +104,16 @@ test("the pi adapter is registered and selectable via its id and env", () => {
   expect(selectAdapter("pi").id).toBe("pi");
   process.env.CARET_AGENT = "pi";
   expect(selectAdapter().id).toBe("pi");
+});
+
+test("adapterFor resolves a review's recorded agent, else the fallback", () => {
+  const fallback = selectAdapter(DEFAULT_AGENT);
+  expect(adapterFor(SECOND_AGENT, fallback)).toBe(selectAdapter(SECOND_AGENT));
+  // A review from an older caret records no agent; a bogus or inherited-property
+  // name must not resolve to anything but the fallback.
+  expect(adapterFor(undefined, fallback)).toBe(fallback);
+  expect(adapterFor("definitely-not-a-real-agent", fallback)).toBe(fallback);
+  expect(adapterFor("constructor", fallback)).toBe(fallback);
 });
 
 test("selectAdapter() with no id returns the default adapter", () => {

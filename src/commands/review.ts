@@ -188,7 +188,10 @@ export async function runReviewSubcommand(): Promise<void> {
   };
   const { decision: out, input } = await reviewHookInput(
     parseHook(
-      (raw) => declareApproveVariants(adapter.parseHookInput(raw), adapter.approveVariants),
+      (raw) => ({
+        ...declareApproveVariants(adapter.parseHookInput(raw), adapter.approveVariants),
+        agent: adapter.id,
+      }),
       stdin,
     ),
     deps,

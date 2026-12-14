@@ -57,6 +57,19 @@ test("serves the description the adapter read, for that name and origin", async 
   expect(seen).toEqual([["/w/caret", { name: "brainstorming", origin: "user" }]]);
 });
 
+test("reads the description through the agent that submitted the review", async () => {
+  const seen: Array<string | undefined> = [];
+  await boot({
+    readSkillDescription: async (_cwd: string, _skill: SkillRef, agent: string | undefined) => {
+      seen.push(agent);
+      return null;
+    },
+  });
+  const id = await d.seed({ agent: "agent-b" });
+  await ask(id, "brainstorming", "user");
+  expect(seen).toEqual(["agent-b"]);
+});
+
 test("a skill with no description answers null, not a failure", async () => {
   await boot({ readSkillDescription: async () => null });
   const id = await d.seed();

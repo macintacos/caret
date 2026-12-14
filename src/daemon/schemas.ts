@@ -40,6 +40,7 @@ export const PlanInputSchema: z.ZodType<PlanInput> = z
     // An empty or malformed list degrades to undefined ("declared none": the UI's
     // fallback renders, any acceptMode resolves) rather than failing the plan.
     approveVariants: z.array(ApproveVariantSchema).min(1).optional().catch(undefined),
+    agent: z.string().min(1).optional().catch(undefined),
   })
   .catch({});
 

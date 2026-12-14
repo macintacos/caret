@@ -199,6 +199,9 @@ export interface Review {
   cmux?: CmuxPane;
   /** The approve variants this review offers (see PlanInput.approveVariants). */
   approveVariants?: ApproveVariant[];
+  /** The agent that submitted the latest version (see PlanInput.agent). Deliberately
+   * absent from ClientReview. */
+  agent?: string;
   createdAt: number;
   updatedAt: number;
   decision?: Decision;
@@ -260,6 +263,10 @@ export interface PlanInput {
    * declares them: the adapter's set, or the OpenCode v2 plugin's declaration.
    * Absent on a review from an older caret or a bare dev/e2e seed. */
   approveVariants?: ApproveVariant[];
+  /** The adapter id of the agent that submitted this plan, stamped by `caret review`.
+   * One daemon serves every agent on the machine, so agent-specific answers such as
+   * the `/` skill list follow this rather than the daemon's own start-up adapter. */
+  agent?: string;
 }
 
 /** Result of routing an incoming plan through the threading state machine. */

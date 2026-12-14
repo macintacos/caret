@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { selectAdapter } from "@/adapters/index.ts";
+import { adapterFor, selectAdapter } from "@/adapters/index.ts";
 import { warnInvalidEnvVars } from "@/commands/boot.ts";
 import { createConfigWriter } from "@/config/config-write.ts";
 import {
@@ -283,14 +283,16 @@ export async function runDaemon(opts: {
       // The active adapter's id, published on /api/health so the UI can adapt to
       // the environment (EXC-791).
       source: adapter.id,
-      // The active adapter's skill enumeration, served by
+      // The reviewing agent's skill enumeration, served by
       // GET /api/reviews/:id/skills so the feedback editors can complete `/` names
-      // from the reviewing agent's own skills (EXC-1176).
-      listSkills: (cwd) => adapter.listSkills(cwd),
+      // (EXC-1176). The review's own agent, not this daemon's: a resident daemon
+      // serves every agent on the machine.
+      listSkills: (cwd, agent) => adapterFor(agent, adapter).listSkills(cwd),
       // What the skill the reviewer highlighted in that list actually does, served by
       // GET /api/reviews/:id/skill-description for the Ctrl+Space preview panel
       // (EXC-1186).
-      readSkillDescription: (cwd, skill) => adapter.readSkillDescription(cwd, skill),
+      readSkillDescription: (cwd, skill, agent) =>
+        adapterFor(agent, adapter).readSkillDescription(cwd, skill),
       // Daemon self-diagnostics for the settings Advanced pane (EXC-842). The
       // settings thunk is re-read per request, so a config edit hot-reloads;
       // prodDiagnosticsDeps supplies the readers and buildDiagnostics scrubs the dump.

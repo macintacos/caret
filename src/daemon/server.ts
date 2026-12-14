@@ -187,19 +187,24 @@ export interface CreateServerOptions {
    * /api/health as `source` so the UI can adapt to the environment — e.g. an
    * OpenCode session (EXC-791). Omitted (default) drops the field from the body. */
   source?: string;
-  /** Enumerate the skills the active adapter's agent can reach for a review rooted
-   * at `cwd`, served by GET /api/reviews/:id/skills (EXC-1176) so the feedback
-   * editors can complete `/` names. Omitted (default) → the route 404s; the e2e
-   * fixture daemon deliberately leaves it unwired rather than enumerating the
-   * developer's own skills. runDaemon wires the active adapter's `listSkills`. */
-  listSkills?: (cwd: string) => Promise<SkillRef[]>;
+  /** Enumerate the skills `agent` can reach for a review rooted at `cwd`, served by
+   * GET /api/reviews/:id/skills (EXC-1176) so the feedback editors can complete `/`
+   * names. `agent` is the one the review recorded as its submitter, undefined for a
+   * review that recorded none. Omitted (default) → the route 404s; the e2e fixture
+   * daemon deliberately leaves it unwired rather than enumerating the developer's
+   * own skills. runDaemon wires that agent's adapter's `listSkills`. */
+  listSkills?: (cwd: string, agent: string | undefined) => Promise<SkillRef[]>;
   /** Read one enumerated skill's own description, served by
    * GET /api/reviews/:id/skill-description (EXC-1186) so the `/` completion's
    * preview panel can say what the highlighted name does. Omitted (default) → the
    * route 404s, and the e2e fixture daemon leaves it unwired for the reason it
-   * leaves `listSkills` unwired. runDaemon wires the active adapter's
-   * `readSkillDescription`. */
-  readSkillDescription?: (cwd: string, skill: SkillRef) => Promise<string | null>;
+   * leaves `listSkills` unwired. `agent` is as `listSkills` gets it. runDaemon wires
+   * that agent's adapter's `readSkillDescription`. */
+  readSkillDescription?: (
+    cwd: string,
+    skill: SkillRef,
+    agent: string | undefined,
+  ) => Promise<string | null>;
   /** A thunk returning the DaemonDiagnostics served by GET /api/diagnostics (EXC-842).
    * Omitted (default) → the route 404s. runDaemon wires the prod thunk, which reads
    * live settings so a config edit hot-reloads. */
@@ -299,8 +304,8 @@ interface ResolvedOptions {
   instanceId: string | undefined;
   approveCarriesNotes: boolean | undefined;
   source: string | undefined;
-  listSkills: ((cwd: string) => Promise<SkillRef[]>) | undefined;
-  readSkillDescription: ((cwd: string, skill: SkillRef) => Promise<string | null>) | undefined;
+  listSkills: CreateServerOptions["listSkills"];
+  readSkillDescription: CreateServerOptions["readSkillDescription"];
   diagnostics: (() => DaemonDiagnostics) | undefined;
   updateReport: (() => UpdateReport | Promise<UpdateReport>) | undefined;
   configValues: (() => ConfigValues) | undefined;
@@ -1008,7 +1013,7 @@ export function createServer(opts: CreateServerOptions): CaretServer {
     if (!cfg.listSkills) return notFound();
     const r = store.get(id);
     if (!r) return notFound();
-    const skills = await cfg.listSkills(r.cwd);
+    const skills = await cfg.listSkills(r.cwd, r.agent);
     route.log.debug("request", "skills listed", { count: skills.length });
     return Response.json(skills);
   }
@@ -1037,10 +1042,11 @@ export function createServer(opts: CreateServerOptions): CaretServer {
     const r = store.get(id);
     if (!r) return notFound();
     const params = new URL(req.url).searchParams;
-    const description = await cfg.readSkillDescription(r.cwd, {
-      name: params.get("name") ?? "",
-      origin: params.get("origin") ?? "",
-    });
+    const description = await cfg.readSkillDescription(
+      r.cwd,
+      { name: params.get("name") ?? "", origin: params.get("origin") ?? "" },
+      r.agent,
+    );
     route.log.debug("request", "skill description read", { found: description !== null });
     return Response.json({ description } satisfies SkillDescriptionResponse);
   }

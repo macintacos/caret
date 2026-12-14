@@ -75,6 +75,14 @@ export function selectAdapter(id?: string): AgentAdapter {
   return adapter;
 }
 
+/** The adapter a review recorded as its submitter, else `fallback` — for a review
+ * from an older caret that recorded none, or an id this build does not know. */
+export function adapterFor(agent: string | undefined, fallback: AgentAdapter): AgentAdapter {
+  return agent !== undefined && Object.hasOwn(REGISTRY, agent)
+    ? (REGISTRY[agent] ?? fallback)
+    : fallback;
+}
+
 /** Render the last-resort fatal deny wire line for the CLI's fatal handler. Falls
  * back through progressively more dependency-free renderers so the truly-fatal path
  * always ships a deny, never nothing. */

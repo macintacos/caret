@@ -3165,6 +3165,21 @@ describe("skills route", () => {
     expect(seen).toEqual(["/w/caret"]);
   });
 
+  test("asks for the skills of the agent that submitted the review", async () => {
+    // One daemon serves every agent on the machine, so the review's own agent — not
+    // whichever started the daemon — decides whose skills a reviewer is offered.
+    const seen: Array<string | undefined> = [];
+    await boot({
+      listSkills: async (_cwd: string, agent: string | undefined) => {
+        seen.push(agent);
+        return SKILLS;
+      },
+    });
+    const id = await d.seed({ agent: "agent-b" });
+    await fetch(`${base}/api/reviews/${id}/skills`);
+    expect(seen).toEqual(["agent-b"]);
+  });
+
   test("404s when the daemon wires no skill capability", async () => {
     await boot();
     const id = await d.seed();
