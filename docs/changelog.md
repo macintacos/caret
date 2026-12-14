@@ -3,6 +3,37 @@
 Every caret release, newest first, as its
 [GitHub Release](https://github.com/macintacos/caret/releases) describes it.
 
+## v1.11.4
+
+Released 2026-12-14 ·
+[GitHub release](https://github.com/macintacos/caret/releases/tag/v1.11.4)
+
+caret 1.11.4 fills out the feedback editor's `/` skill list: a plan sent from Claude
+Code's plan mode now offers every skill that session lists, and OpenCode v2 adds its
+built-in commands and skills. It also fixes lists that came up short or wrong: claude.ai
+synced skills in Claude Code, OpenCode's loaded skills, and OpenCode and pi reviews that
+offered Claude's skills.
+
+### Added
+
+- A plan sent from Claude Code's plan mode adds every other skill that session lists to
+    the `/` list, such as the ones built into Claude Code and the ones your organization
+    provides, marked `session`.
+- On OpenCode v2 the `/` list also holds OpenCode's built-in commands and skills, and
+    skills from the `skills` paths in its config file.
+
+### Fixed
+
+- Claude Code's `/` list offers the claude.ai skills synced to your signed-in account,
+    as `/anthropic-skills:<name>`.
+- OpenCode's `/` list offers every skill OpenCode loads, from its own `skills` folders
+    and the `.claude/skills` and `.agents/skills` folders it also reads, in your home
+    folder and the reviewed project. It used to offer `/caret` and little else.
+- An OpenCode or pi review served by the background service offers that host's skills,
+    not Claude Code's.
+
+**Full Changelog**: https://github.com/macintacos/caret/compare/v1.11.3...v1.11.4
+
 ## v1.11.3
 
 Released 2026-12-08 ·
