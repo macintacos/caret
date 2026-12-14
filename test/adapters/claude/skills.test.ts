@@ -347,3 +347,47 @@ test("refuses a name that climbs out of the skills root", async () => {
     }),
   ).toBeNull();
 });
+
+// --- claude.ai synced skills ---
+//
+// Claude Code mirrors the skills of the signed-in claude.ai account into
+// `skills/synced/<organizationUuid>_<accountUuid>/` and lists them as
+// `anthropic-skills:<name>`. Only the signed-in account's bucket is live; a bucket
+// left behind by another account is not.
+
+/** Record the signed-in account in the temp config dir's `.claude.json`, and seed
+ * its synced bucket plus a stale bucket from another account. */
+async function seedSynced(names: string[], description?: string): Promise<void> {
+  const dir = join(tmp(), "claude");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, ".claude.json"),
+    JSON.stringify({ oauthAccount: { organizationUuid: "org", accountUuid: "acct" } }),
+  );
+  for (const name of names)
+    await seedSkill(join(userRoot(), "synced", "org_acct"), name, description);
+  await seedSkill(join(userRoot(), "synced", "other_acct"), "stale");
+}
+
+test("lists the signed-in account's synced skills under anthropic-skills", async () => {
+  await seedSynced(["docx", "pdf"]);
+  expect(await readClaudeSkills(join(tmp(), "project"))).toEqual([
+    { name: "anthropic-skills:docx", origin: "synced" },
+    { name: "anthropic-skills:pdf", origin: "synced" },
+  ]);
+});
+
+test("lists no synced skills when no account is signed in", async () => {
+  await seedSkill(join(userRoot(), "synced", "org_acct"), "docx");
+  expect(await readClaudeSkills(join(tmp(), "project"))).toEqual([]);
+});
+
+test("reads a synced skill's description", async () => {
+  await seedSynced(["docx"], "Word documents");
+  expect(
+    await readClaudeSkillDescription(join(tmp(), "project"), {
+      name: "anthropic-skills:docx",
+      origin: "synced",
+    }),
+  ).toBe("Word documents");
+});

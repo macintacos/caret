@@ -34,6 +34,7 @@ import { join } from "node:path";
 
 import {
   claudeConfigDir,
+  claudeStateFile,
   installedPluginsFile,
   userSettingsFile,
 } from "@/adapters/claude/paths.ts";
@@ -59,6 +60,14 @@ interface PluginInstall {
 interface InstalledPlugins {
   plugins?: Record<string, PluginInstall[] | undefined>;
 }
+
+/** The signed-in claude.ai account from Claude's state file — the only key read. */
+interface ClaudeState {
+  oauthAccount?: { organizationUuid?: unknown; accountUuid?: unknown };
+}
+
+/** The namespace Claude Code lists claude.ai synced skills under. */
+const SYNCED_NAMESPACE = "anthropic-skills";
 
 /** The `enabledPlugins` map from a settings file — the only key read. */
 interface ClaudeSettings {
@@ -117,6 +126,17 @@ function settingsLayers(cwd: string): string[] {
 const userSkillsRoot = (): string => join(claudeConfigDir(), "skills");
 const projectSkillsRoot = (cwd: string): string => join(cwd, ".claude", "skills");
 const pluginSkillsRoot = (install: string): string => join(install, "skills");
+
+/** Where Claude Code mirrors the signed-in claude.ai account's skills — one bucket
+ * per `<organizationUuid>_<accountUuid>`, of which only the signed-in one is live —
+ * or null when no account is signed in. */
+async function syncedSkillsRoot(): Promise<string | null> {
+  const account = ((await readJsonFile(claudeStateFile())) as ClaudeState | null)?.oauthAccount;
+  const org = account?.organizationUuid;
+  const user = account?.accountUuid;
+  if (typeof org !== "string" || typeof user !== "string") return null;
+  return join(userSkillsRoot(), "synced", `${org}_${user}`);
+}
 
 /** Every plugin key the merged settings layers mark enabled. */
 async function enabledPluginKeys(cwd: string): Promise<Set<string>> {
@@ -178,11 +198,12 @@ async function enabledPlugins(cwd: string): Promise<Array<[string, string]>> {
 
 /**
  * Every skill the Claude Code session reviewing `cwd` can reach: the reviewer's
- * own skills, the reviewed project's, and each enabled plugin's — the last
- * namespaced as `<plugin>:<skill>`, which is how the agent's own menu names them
- * and the only form that identifies exactly one skill.
+ * own skills, the reviewed project's, the signed-in claude.ai account's synced
+ * skills, and each enabled plugin's — the last two namespaced (`anthropic-skills:`,
+ * `<plugin>:`), which is how the agent's own menu names them and the only form that
+ * identifies exactly one skill.
  *
- * Ordered user, then project, then plugin, each group sorted by name, so the list
+ * Ordered user, project, synced, then plugin, each group sorted by name, so the list
  * is the same on every machine. A bare name offered by two roots yields two
  * entries: which one wins is the agent's business, and hiding one here would be
  * the silent-shadowing the completion list exists to avoid.
@@ -190,9 +211,10 @@ async function enabledPlugins(cwd: string): Promise<Array<[string, string]>> {
  * Never throws: an unreadable root contributes nothing.
  */
 export async function readClaudeSkills(cwd: string): Promise<SkillRef[]> {
-  const [user, project, plugins] = await Promise.all([
+  const [user, project, synced, plugins] = await Promise.all([
     skillNamesUnder(userSkillsRoot()),
     skillNamesUnder(projectSkillsRoot(cwd)),
+    syncedSkillsRoot().then((root) => (root === null ? [] : skillNamesUnder(root))),
     enabledPlugins(cwd),
   ]);
   const pluginSkills = await Promise.all(
@@ -205,6 +227,7 @@ export async function readClaudeSkills(cwd: string): Promise<SkillRef[]> {
   return [
     ...user.map((name): SkillRef => ({ name, origin: "user" })),
     ...project.map((name): SkillRef => ({ name, origin: "project" })),
+    ...synced.map((name): SkillRef => ({ name: `${SYNCED_NAMESPACE}:${name}`, origin: "synced" })),
     ...pluginSkills.flat(),
   ];
 }
@@ -220,6 +243,12 @@ async function skillDocLocation(
   const under = (root: string, name: string) => ({ root, relative: join(name, SKILL_FILE) });
   if (skill.origin === "user") return under(userSkillsRoot(), skill.name);
   if (skill.origin === "project") return under(projectSkillsRoot(cwd), skill.name);
+  if (skill.origin === "synced") {
+    const root = await syncedSkillsRoot();
+    const prefix = `${SYNCED_NAMESPACE}:`;
+    if (root === null || !skill.name.startsWith(prefix)) return null;
+    return under(root, skill.name.slice(prefix.length));
+  }
   if (skill.origin !== "plugin") return null;
   const at = skill.name.indexOf(":");
   if (at === -1) return null; // a plugin skill is always namespaced.

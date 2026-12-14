@@ -12,6 +12,12 @@ export function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 }
 
+/** Claude Code's global state file, which records the signed-in claude.ai account:
+ * beside CLAUDE_CONFIG_DIR's contents when that is set, else ~/.claude.json. */
+export function claudeStateFile(): string {
+  return join(process.env.CLAUDE_CONFIG_DIR || homedir(), ".claude.json");
+}
+
 /** Claude's plugin registry: which plugins are installed and where each one lives. */
 export function installedPluginsFile(): string {
   return join(claudeConfigDir(), "plugins", "installed_plugins.json");
