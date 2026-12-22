@@ -82,7 +82,7 @@ test("caret band-link without --session prints caret's home page", async () => {
 
 // ---- --open under Rex ----
 
-/** Stand-ins for the programs --open can run, first on PATH. Each logs its argv to `calls`;
+/** Stand-ins for the programs --open can run, first on PATH. Each logs its opens to `calls`;
  * `rex` also answers the ownership lookups, naming an app on this platform, or fails them
  * with `lookupExit`, and exits `openExit` on `rex open`. */
 async function fakePrograms(opts: { transport: string; lookupExit?: number; openExit?: number }) {
