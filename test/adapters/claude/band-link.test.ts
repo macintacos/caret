@@ -1,7 +1,6 @@
 // `caret band-link`: the link to a session's pending review, else caret's home page.
 // Covers the bounded poll for the session's review, the CLI's off switch, the no-session
-// home link, and where --open opens it under Rex. `caret rex-status`, the pane's waiting
-// flag beside that link, is covered here too.
+// home link, and where --open opens it under Rex.
 
 import { expect, test } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -9,6 +8,8 @@ import { join } from "node:path";
 
 import { drainProcess } from "@test/support/cli-process.ts";
 import { setupTempStateDir } from "@test/support/env.ts";
+import { caretLogRecords } from "@test/support/ndjson.ts";
+import { waitFor } from "@test/support/poll.ts";
 import { awaitPendingReview, type BandLinkDeps } from "@/commands/band-link.ts";
 
 function deps(answers: Array<string | undefined | Error>, sleeps: number[] = []): BandLinkDeps {
@@ -82,15 +83,24 @@ test("caret band-link without --session prints caret's home page", async () => {
 // ---- --open under Rex ----
 
 /** Stand-ins for the programs --open can run, first on PATH. Each logs its argv to `calls`;
- * `rex` also answers the ownership lookups and exits `openExit` on `rex open`. */
-async function fakePrograms(opts: { transport: string; openExit?: number }) {
+ * `rex` also answers the ownership lookups, naming an app on this platform, or fails them
+ * with `lookupExit`, and exits `openExit` on `rex open`. */
+async function fakePrograms(opts: { transport: string; lookupExit?: number; openExit?: number }) {
   const bin = join(stateDir(), "bin");
   const calls = join(stateDir(), "calls.log");
   await mkdir(bin, { recursive: true });
   const script = (body: string) => `#!/bin/sh\n${body}\n`;
-  const rex = script(`case "$1" in
+  const client = {
+    info: { platform: process.platform === "darwin" ? "macos" : process.platform },
+    principal: { transport: opts.transport },
+  };
+  const lookupExit = opts.lookupExit ?? 0;
+  const rex = script(`if [ "$1" != open ] && [ ${lookupExit} != 0 ]; then
+  echo "lookup refused" >&2; exit ${lookupExit}
+fi
+case "$1" in
   block) echo '{"block":{"owner":"client:c1"}}' ;;
-  client) echo '{"client":{"principal":{"transport":"${opts.transport}"}}}' ;;
+  client) echo '${JSON.stringify({ client })}' ;;
   open) echo "rex $*" >> "${calls}"; echo "Error: $2 refused" >&2; exit ${opts.openExit ?? 0} ;;
 esac`);
   const browser = script(`echo "browser $*" >> "${calls}"`);
@@ -113,15 +123,15 @@ async function openHome(env: Record<string, string | undefined>) {
 
 /** The calls log, once the detached program --open left behind has written it. */
 async function loggedCalls(file: string): Promise<string> {
-  for (let i = 0; i < 100 && !(await Bun.file(file).exists()); i++) await Bun.sleep(20);
-  return await readFile(file, "utf8");
+  // The shell creates the file before `echo` fills it, so existing is not enough.
+  return await waitFor(async () => (await readFile(file, "utf8").catch(() => "")) || undefined);
 }
 
 test("band-link --open tunnels the link through Rex when another device shows the pane", async () => {
   const { path, calls } = await fakePrograms({ transport: "tailscale" });
   const r = await openHome({ PATH: path, REX_BLOCK: "block:b1" });
   expect(r).toMatchObject({ exit: 0, stdout: "" });
-  expect(await loggedCalls(calls)).toMatch(/^rex open http:\/\/localhost:\d+\/\n$/);
+  expect(await loggedCalls(calls)).toMatch(/^rex open http:\/\/localhost:\d+\/ --timeout 4s\n$/);
 });
 
 test("band-link --open says what to check when Rex cannot open the link, without the link", async () => {
@@ -132,15 +142,11 @@ test("band-link --open says what to check when Rex cannot open the link, without
   expect(r.stdout + r.stderr).not.toContain("http");
 });
 
-// On Linux every Rex pane is remote, so only macOS has a local one to open here.
-test.skipIf(process.platform !== "darwin")(
-  "band-link --open uses this machine's browser when its own app shows the pane",
-  async () => {
-    const { path, calls } = await fakePrograms({ transport: "unix" });
-    await openHome({ PATH: path, REX_BLOCK: "block:b1" });
-    expect(await loggedCalls(calls)).toMatch(/^browser http:\/\/caret\.localhost:\d+\/\n$/);
-  },
-);
+test("band-link --open uses this machine's browser when its own app shows the pane", async () => {
+  const { path, calls } = await fakePrograms({ transport: "unix" });
+  await openHome({ PATH: path, REX_BLOCK: "block:b1" });
+  expect(await loggedCalls(calls)).toMatch(/^browser http:\/\/caret\.localhost:\d+\/\n$/);
+});
 
 test("band-link --open uses this machine's browser outside Rex", async () => {
   const { path, calls } = await fakePrograms({ transport: "tailscale" });
@@ -148,19 +154,16 @@ test("band-link --open uses this machine's browser outside Rex", async () => {
   expect(await loggedCalls(calls)).toMatch(/^browser http:\/\/caret\.localhost:\d+\/\n$/);
 });
 
-test("caret rex-status exits 0 and prints nothing, even when the terminal lookup fails", async () => {
-  const { path } = await fakePrograms({ transport: "unix" });
-  await writeFile(join(stateDir(), "bin", "ps"), "#!/bin/sh\necho '1 0 nowhere'\n", {
-    mode: 0o755,
-  });
-  for (const args of [[], ["--clear"]]) {
-    const r = await drainProcess(
-      Bun.spawn([process.execPath, "src/cli.ts", "rex-status", ...args], {
-        env: { ...process.env, PATH: path, REX_BLOCK: "block:b1" },
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
-    );
-    expect(r).toEqual({ exit: 0, stdout: "", stderr: "" });
-  }
+test("band-link --open still opens the link when Rex cannot say who shows the pane", async () => {
+  const { path, calls } = await fakePrograms({ transport: "unix", lookupExit: 1 });
+  await openHome({ PATH: path, REX_BLOCK: "block:b1" });
+  expect(await loggedCalls(calls)).toMatch(
+    process.platform === "linux" ? /^rex open / : /^browser /,
+  );
+
+  const warnings = caretLogRecords().filter((r) => r.level === 40);
+  expect(warnings).toEqual([
+    expect.objectContaining({ step: "band", reason: expect.stringContaining("exited 1") }),
+  ]);
+  expect(JSON.stringify(warnings)).not.toContain("lookup refused");
 });

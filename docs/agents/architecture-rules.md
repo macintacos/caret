@@ -303,10 +303,11 @@ bind and switch a token on; the rules below cover both shapes.
   loopback bind with auth off, any local uid can call the API; a same-uid process can
   already edit the plan files and `CLAUDE.md` directly, so authenticating local callers
   would buy nothing against the adversary caret runs beside. `daemon.auth = "token"`
-  blocks cross-uid API calls, but not fully: the login link the review command opens on
-  the server briefly sits on the `open`/`xdg-open` argv, readable through `ps`, and on
-  Windows (`cmd /c start` splits the URL at `&`) the tab opens without it and shows the
-  login page. Revisit if caret is ever sized for a multi-user host.
+  blocks cross-uid API calls, but not fully: the login link that the review command and
+  `caret band-link --open` open briefly sits on the `open`/`xdg-open` or `rex open` argv,
+  readable through `ps`, and on Windows (`cmd /c start` splits the URL at `&`) the tab
+  opens without it and shows the login page. Revisit if caret is ever sized for a
+  multi-user host.
 
 ## Related rules
 

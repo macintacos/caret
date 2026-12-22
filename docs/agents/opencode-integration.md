@@ -680,9 +680,11 @@ waiting review or else caret's home page. The spawn carries no `CARET_AGENT`: `b
 only reads the daemon, never starts one. A child that fails to start or exits non-zero
 shows an error toast that names `caret doctor` as the next step; `band-link` exits 0 on
 its own failures, so non-zero means caret never ran (no `bun` on `PATH`, an older caret).
-The layer sits behind a `typeof ctx.keymap?.layer === "function"` guard and a `try`: a
-context without a keymap, or a host that rejects the command shape (v2 throws
-synchronously on one), still keeps caret's toasts.
+In a Rex pane shown on another device it opens the plan there, and the line it prints when
+Rex refuses is dropped, because the spawn ignores stdout. The layer sits behind a
+`typeof ctx.keymap?.layer === "function"` guard and a `try`: a context without a keymap,
+or a host that rejects the command shape (v2 throws synchronously on one), still keeps
+caret's toasts.
 
 **Known gap, accepted.** On a child (subagent) session `<leader>p` opens caret's home
 page: reviews sit on the root session.

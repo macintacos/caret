@@ -1,5 +1,4 @@
-// Spawn-and-capture for the external CLIs caret drives — the service supervisors and
-// pi's package commands.
+// Spawn-and-capture for the external CLIs caret drives.
 
 import { errorMessage } from "@/lib/types.ts";
 

@@ -104,7 +104,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       # Keep in sync with publish.yml's mod-tests pin.
-      - run: npm install --global @anthropic-ai/claude-code@2.1.308
+      - run: npm install --global @anthropic-ai/claude-code@2.1.314
       - run: mise run test mod
   docs-build:
     name: docs:build

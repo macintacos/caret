@@ -14,14 +14,16 @@ const ok = (body: unknown): CommandResult => ({
   stderr: "",
 });
 
-/** A `rex` that answers the two ownership lookups, recording each argv. */
-function fakeRex(owner: string | null, transport: string) {
+/** A `rex` that answers the two ownership lookups, recording each argv. The owning app
+ * leaves its `info` out when `platform` is undefined, as Rex does for some clients. */
+function fakeRex(owner: string | null, transport: string, platform?: string) {
   const calls: string[][] = [];
+  const info = platform === undefined ? undefined : { kind: "app", platform };
   const run = async (argv: string[]): Promise<CommandResult> => {
     calls.push(argv);
     return argv[1] === "block"
       ? ok({ block: { owner } })
-      : ok({ client: { principal: { transport } } });
+      : ok({ client: { info, principal: { transport } } });
   };
   return { calls, run };
 }
@@ -34,17 +36,34 @@ test("a pane shown by an app over the network is remote", async () => {
   const { calls, run } = fakeRex(OWNER, "tailscale");
   expect(await paneIsRemote({ ...mac, run })).toBe(true);
   expect(calls).toEqual([
-    ["rex", "block", "inspect", BLOCK, "--json"],
-    ["rex", "client", "inspect", OWNER, "--json"],
+    ["rex", "block", "inspect", BLOCK, "--json", "--timeout", "4s"],
+    ["rex", "client", "inspect", OWNER, "--json", "--timeout", "4s"],
   ]);
 });
 
-test("a pane shown by the app on this machine is not remote", async () => {
-  expect(await paneIsRemote({ ...mac, run: fakeRex(OWNER, "unix").run })).toBe(false);
+test("a pane shown over the unix socket is remote only when the app is on another platform", async () => {
+  const cases = [
+    ["darwin", "macos", false],
+    ["linux", "linux", false],
+    ["linux", "macos", true],
+    ["darwin", "linux", true],
+    ["darwin", undefined, false],
+    ["linux", undefined, false],
+  ] as const;
+  for (const [platform, app, remote] of cases) {
+    const { run } = fakeRex(OWNER, "unix", app);
+    expect([platform, app, await paneIsRemote({ ...mac, platform, run })]).toEqual([
+      platform,
+      app,
+      remote,
+    ]);
+  }
 });
 
-test("a pane no app owns is not remote", async () => {
-  expect(await paneIsRemote({ ...mac, run: fakeRex(null, "tailscale").run })).toBe(false);
+test("a pane no app owns is remote only on Linux, whose hosts are usually headless", async () => {
+  const { run } = fakeRex(null, "unix");
+  expect(await paneIsRemote({ ...mac, run })).toBe(false);
+  expect(await paneIsRemote({ ...mac, platform: "linux", run })).toBe(true);
 });
 
 test("outside Rex nothing is remote, and rex never runs", async () => {
@@ -53,17 +72,20 @@ test("outside Rex nothing is remote, and rex never runs", async () => {
   expect(calls).toEqual([]);
 });
 
-test("a Rex pane on Linux is always remote", async () => {
-  const { calls, run } = fakeRex(OWNER, "unix");
-  expect(await paneIsRemote({ ...mac, platform: "linux", run })).toBe(true);
-  expect(calls).toEqual([]);
+test("a failed lookup rejects with the command and its exit code, never rex's output", async () => {
+  const run = async () => ({ code: 3, stdout: "secret", stderr: "secret" });
+  const err = await paneIsRemote({ ...mac, run }).catch(String);
+  expect(err).toContain("rex block inspect exited 3");
+  expect(err).not.toContain("secret");
 });
 
-test("a failed or unreadable lookup counts as not remote", async () => {
-  const missing = async () => ({ code: 127, stdout: "", stderr: "ENOENT" });
-  const garbled = async () => ({ code: 0, stdout: "not json", stderr: "" });
-  expect(await paneIsRemote({ ...mac, run: missing })).toBe(false);
-  expect(await paneIsRemote({ ...mac, run: garbled })).toBe(false);
+test("an unreadable lookup rejects without quoting the answer", async () => {
+  for (const stdout of ["secret", '{"block":"secret"}']) {
+    const run = async () => ({ code: 0, stdout, stderr: "" });
+    const err = await paneIsRemote({ ...mac, run }).catch(String);
+    expect(err).toContain("rex block inspect");
+    expect(err).not.toContain("secret");
+  }
 });
 
 // ---- tunnelUrl ----
@@ -74,7 +96,7 @@ test("tunnelUrl names localhost, which Rex forwards, and keeps the rest", () => 
   );
 });
 
-test("tunnelUrl leaves an address another device can reach alone", () => {
+test("tunnelUrl passes any other host through unchanged", () => {
   expect(tunnelUrl("http://192.168.1.5:42718/?review=r1")).toBe(
     "http://192.168.1.5:42718/?review=r1",
   );
@@ -129,6 +151,22 @@ test("reportPlanStatus writes the record to the agent's terminal", async () => {
   const run = async () => ({ code: 0, stdout: PS, stderr: "" });
   await reportPlanStatus("waiting", { env: mac.env, run, pid: 400, devDir: dir() });
   expect(await readFile(join(dir(), "ttys009"), "utf8")).toBe(statusRecord("waiting"));
+});
+
+test("reportPlanStatus rejects when ps fails or no ancestor has a terminal", async () => {
+  const report = (result: CommandResult) =>
+    reportPlanStatus("waiting", {
+      env: mac.env,
+      run: async () => result,
+      pid: 400,
+      devDir: dir(),
+    });
+  await expect(report({ code: 127, stdout: "", stderr: "ENOENT" })).rejects.toThrow(
+    "ps exited 127",
+  );
+  await expect(report({ code: 0, stdout: "400 1 ??\n", stderr: "" })).rejects.toThrow(
+    "no terminal",
+  );
 });
 
 test("reportPlanStatus writes nothing outside Rex", async () => {

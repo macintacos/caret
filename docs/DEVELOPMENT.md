@@ -572,7 +572,7 @@ loads as `../mod/hooks/band.tsx`. It is a self-contained mini-plugin, with its o
 `*.test.ts(x)` under it: pointed at the repo root it would sweep the whole bun suite.
 `bunfig.toml` keeps `mod/` out of bun's collection in turn.
 
-`mise run test mod` runs those kit tests and needs `claude` 2.1.287 or later on PATH. Run
+`mise run test mod` runs those kit tests and needs `claude` 2.1.314 or later on PATH. Run
 directly it fails without one; `mise run preflight` records the task skipped instead.
 Preflight checks only that `claude` exists, not its version, so an older one fails the
 gate rather than skipping.

@@ -8,9 +8,10 @@ server runs a [background service](../reference/glossary.md#background-service):
 `caret install` keeps running, or one `caret serve` runs. Do the first four sections in
 order. The steps are the same in every [agent host](../reference/glossary.md#agent-host).
 
-If you use Claude Code in a [Rex](https://www.superlogical.com/rex/docs) terminal, you may
-not need any of this: tapping the plan-waiting band opens the plan on the device you are
-holding, as [Get notified about plans § In Rex](notifications.md#in-rex) describes.
+If your agent runs in a [Rex](https://www.superlogical.com/rex/docs) terminal, you may not
+need any of this. Claude Code's plan-waiting band, `ctrl+x p` in OpenCode v2, and
+`ctrl+alt+o` in pi each open the plan on the device showing the terminal.
+[Get notified about plans § In Rex](notifications.md#in-rex) says what that needs.
 
 By default, caret listens on `127.0.0.1` only, with no login. These steps assume a network
 you trust. On any other network, read [Use an HTTPS proxy](#use-an-https-proxy) first.

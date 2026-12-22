@@ -5,7 +5,7 @@
 // tab badges and notifications. Opportunistic throughout, like cmux.ts: inert outside Rex.
 
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { z } from "zod";
@@ -18,45 +18,73 @@ type Run = (argv: string[]) => Promise<CommandResult>;
 
 const BlockSchema = z.object({ block: z.object({ owner: z.string().nullish() }) });
 const ClientSchema = z.object({
-  client: z.object({ principal: z.object({ transport: z.string() }) }),
+  client: z.object({
+    info: z.object({ platform: z.string().nullish() }).nullish(),
+    principal: z.object({ transport: z.string() }),
+  }),
 });
 
-/** What `rex <args> --json` answered, or undefined when it failed or answered otherwise. */
-async function askRex<T>(run: Run, schema: z.ZodType<T>, args: string[]): Promise<T | undefined> {
-  const { code, stdout } = await run(["rex", ...args, "--json"]);
-  if (code !== 0) return undefined;
+/** Run `rex` with a bound shorter than its own 10 s, so a slow server cannot hold a press. */
+function runRex(run: Run, args: string[]): Promise<CommandResult> {
+  return run(["rex", ...args, "--timeout", "4s"]);
+}
+
+/** What `rex <noun> <verb> <id> --json` answered. Rejects when it failed or answered
+ * otherwise, with an error that never quotes rex's output. */
+async function askRex<T>(
+  run: Run,
+  schema: z.ZodType<T>,
+  [noun, verb, id]: [string, string, string],
+): Promise<T> {
+  const { code, stdout } = await runRex(run, [noun, verb, id, "--json"]);
+  if (code !== 0) throw new Error(`rex ${noun} ${verb} exited ${code}`);
   try {
     return schema.parse(JSON.parse(stdout));
   } catch {
-    return undefined;
+    // The parser's own error can quote the answer, so it is not attached as a cause.
+    throw new Error(`rex ${noun} ${verb} gave an unreadable answer`);
   }
 }
 
-/** Whether the Rex pane this process runs in is shown on another device. Asked at each
- * press, because a pane's owner changes as the reader moves between devices. An answer
- * caret cannot read counts as this machine. */
-export async function paneIsRemote(deps: {
+/** Whether to treat a pane as remote when Rex names no app showing it: a Linux host is
+ * usually headless, a Mac is not. */
+export function assumeRemote(platform: string): boolean {
+  return platform === "linux";
+}
+
+export interface PaneIsRemoteDeps {
   env: Env;
   platform: string;
   run: Run;
-}): Promise<boolean> {
+}
+
+/** Whether the Rex pane this process runs in is shown on another device; rejects when Rex
+ * does not answer. Asked at each press, because a pane's owner changes as the reader moves
+ * between devices. Not left to `rex open`, which picks the same device: on this machine it
+ * would need Remote Control, and would open another origin than `caret.localhost`. */
+export async function paneIsRemote(deps: PaneIsRemoteDeps): Promise<boolean> {
   const { env, platform, run } = deps;
   if (!env.REX_BLOCK) return false;
-  // Rex has no app for Linux, so whoever reads a pane there is elsewhere.
-  if (platform === "linux") return true;
 
   const pane = await askRex(run, BlockSchema, ["block", "inspect", env.REX_BLOCK]);
-  const owner = pane?.block.owner;
-  if (!owner) return false;
+  const owner = pane.block.owner;
+  if (!owner) return assumeRemote(platform);
 
-  const shown = await askRex(run, ClientSchema, ["client", "inspect", owner]);
-  // ponytail: an app that reaches a Mac over ssh:// may read as unix, so as local; tell the
-  // two apart by the principal's process if that turns up.
-  return shown !== undefined && shown.client.principal.transport !== "unix";
+  const { client } = await askRex(run, ClientSchema, ["client", "inspect", owner]);
+  const here = platform === "darwin" ? "macos" : platform;
+  const appPlatform = client.info?.platform ?? here;
+  // ponytail: an app of this same platform that connects over ssh:// may read as unix, so as
+  // local; tell the two apart by the principal's process if that turns up.
+  return client.principal.transport !== "unix" || appPlatform !== here;
+}
+
+/** Open `url` on the device showing this pane; the result's stderr can quote the link. */
+export function openOnDevice(run: Run, url: string): Promise<CommandResult> {
+  return runRex(run, ["open", tunnelUrl(url)]);
 }
 
 /** `url` spelled so `rex open` tunnels it: Rex forwards `localhost` but not
- * `caret.localhost`, and any other host is an address the device may reach itself. */
+ * `caret.localhost`; any other host passes through unchanged. */
 export function tunnelUrl(url: string): string {
   const u = new URL(url);
   if (u.hostname === VANITY_HOST) u.hostname = "localhost";
@@ -95,22 +123,27 @@ export function statusRecord(status: PlanStatus): string {
   return `\x1b]7501;${body}\x1b\\`;
 }
 
-/** Report `status` on the Rex pane the agent runs in; does nothing outside Rex. The record
- * goes to the terminal by device path because Claude Code starts a mod's processes without
- * a controlling terminal. */
+export interface ReportPlanStatusDeps {
+  env: Env;
+  run: Run;
+  pid: number;
+  devDir: string;
+}
+
+/** Report `status` on the Rex pane the agent runs in; does nothing outside Rex, and rejects
+ * when the pane's terminal cannot be found or written. The record goes to the terminal by
+ * device path because Claude Code starts a mod's processes without a controlling terminal. */
 export async function reportPlanStatus(
   status: PlanStatus,
-  deps: { env: Env; run: Run; pid: number; devDir: string },
+  deps: ReportPlanStatusDeps,
 ): Promise<void> {
   if (!deps.env.REX_BLOCK) return;
-  const { stdout } = await deps.run(["ps", "-A", "-o", "pid=,ppid=,tty="]);
-  const tty = agentTty(stdout, deps.pid);
-  if (!tty) return;
 
-  const terminal = await open(join(deps.devDir, tty), constants.O_WRONLY | constants.O_NOCTTY);
-  try {
-    await terminal.write(statusRecord(status));
-  } finally {
-    await terminal.close();
-  }
+  const { code, stdout } = await deps.run(["ps", "-A", "-o", "pid=,ppid=,tty="]);
+  if (code !== 0) throw new Error(`ps exited ${code}`);
+  const tty = agentTty(stdout, deps.pid);
+  if (!tty) throw new Error("no terminal above this process");
+
+  const flag = constants.O_WRONLY | constants.O_NOCTTY;
+  await writeFile(join(deps.devDir, tty), statusRecord(status), { flag });
 }
