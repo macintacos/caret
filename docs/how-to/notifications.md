@@ -125,7 +125,8 @@ In a [Rex](https://www.superlogical.com/rex/docs) terminal, the 🥕 band opens 
 the device you are looking at, even when caret runs on another computer. Press `1` in an
 empty prompt or, with fullscreen rendering, click or tap the band. Rex forwards caret's
 port to that device and opens the review page in its browser, so there is nothing to set
-up in caret.
+up in caret. If that port is taken there, as when the device runs its own caret, Rex uses
+a free one.
 
 While a plan waits, its Rex tab is also marked as needing you, and Rex notifies you as its
 own settings say. The mark clears when the review ends. A Rex notification opens the tab,
@@ -141,10 +142,6 @@ not the plan, so open the plan from there.
     `1` picks the dialog's first answer. Click or tap the 🥕 banner above the dialog
     instead. Without fullscreen rendering, you can't open the plan on another device from
     plan mode.
-- **If the device runs its own caret,** the two want the same port, and Rex can't
-    forward this one. Give one of them another
-    [`daemon.port`](../reference/config-file.md), or
-    [open caret from another device](remote-access.md) without Rex.
 
 Turning the band off turns all of this off.
 

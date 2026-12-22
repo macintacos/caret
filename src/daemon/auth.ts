@@ -13,6 +13,17 @@ const REJECTION_PAGE =
 /** The challenge on every gate 401; the client keys DaemonAuthError on it. */
 export const AUTH_CHALLENGE = 'Bearer realm="caret"';
 
+interface AuthContext {
+  token: string;
+  /** Names the cookie: the bound port, or on a `localhost` tunnel the tunnel's port. */
+  port: number;
+  /** Whether a login outlives the browser session. A tunnel's port can change on each
+   * open, so its cookies would pile up. */
+  persistent: boolean;
+  /** The request arrived over HTTPS, so a login's cookie is `Secure`. */
+  secure: boolean;
+}
+
 /** The auth cookie's name; the port keeps two daemons on one hostname apart. */
 function authCookieName(port: number): string {
   return `caret-auth-${port}`;
@@ -40,11 +51,7 @@ function reject(url: URL, extra?: HeadersInit): Response {
   return new Response(REJECTION_PAGE, { status: 401, headers });
 }
 
-function login(
-  url: URL,
-  presented: string,
-  auth: { token: string; port: number; secure: boolean },
-): Response {
+function login(url: URL, presented: string, auth: AuthContext): Response {
   const noReferrer = { "Referrer-Policy": "no-referrer" };
   if (!matches(presented, auth.token)) return reject(url, noReferrer);
   const params = new URLSearchParams(url.search);
@@ -57,7 +64,7 @@ function login(
     sameSite: "lax",
     secure: auth.secure,
     path: "/",
-    maxAge: COOKIE_MAX_AGE_S,
+    ...(auth.persistent && { maxAge: COOKIE_MAX_AGE_S }),
   });
   return new Response(null, {
     status: 303,
@@ -65,13 +72,8 @@ function login(
   });
 }
 
-/** null to let the request through; otherwise the login redirect or the 401 to send.
- * `secure`: the request arrived over HTTPS (a login's cookie is then `Secure`). */
-export function authGate(
-  req: Request,
-  url: URL,
-  auth: { token: string; port: number; secure: boolean },
-): Response | null {
+/** null to let the request through; otherwise the login redirect or the 401 to send. */
+export function authGate(req: Request, url: URL, auth: AuthContext): Response | null {
   const presented = url.searchParams.get("token");
   if (req.method === "GET" && presented !== null) return login(url, presented, auth);
   const cookieToken = new Bun.CookieMap(req.headers.get("cookie") ?? "").get(

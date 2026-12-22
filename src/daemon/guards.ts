@@ -32,7 +32,8 @@ export function isSafeMethod(method: string): boolean {
 
 /** The names the daemon answers to, in two tiers. */
 export interface OwnNames {
-  /** Admitted only on the bound port: the built-in names and the connect hostname. */
+  /** Admitted only on the bound port, `localhost` excepted (`ownAddress`): the built-in
+   * names and the connect hostname. */
   exact: ReadonlySet<string>;
   /** `daemon.hostnames` — admitted on any port, over http or https, so an HTTPS
    * reverse proxy forwarding its own Host and Origin still passes. */
@@ -64,23 +65,51 @@ export function ownNames(connectHostname: string, hostnames: readonly string[]):
   };
 }
 
-/** Whether an authority ("host" or "host:port") names THIS daemon — an `anyPort`
- * name on any port, or an `exact` name on its bound port. Parsed through URL so
- * `localhost` and `localhost:80` normalize alike ("80" is the default the `http://`
- * parse prefix implies), hostnames compare lowercased, and a userinfo dodge
- * (`localhost:42718@evil.com`) resolves to the hostname that actually applies. The
- * href round-trip rejects a value that parses but is not an authority:
- * `localhost:<port>/api` would otherwise answer "yes, that's me" to a Host that Bun
- * then prepends to the routed path. */
-function isOwnAuthority(authority: string, port: number, names: OwnNames): boolean {
+/** An authority ("host" or "host:port") split into its parts, or undefined when it is not
+ * one. Parsed through URL so `localhost` and `localhost:80` normalize alike ("80" is the
+ * default the `http://` parse prefix implies), hostnames compare lowercased, and a
+ * userinfo dodge (`localhost:42718@evil.com`) resolves to the hostname that actually
+ * applies. The href round-trip rejects a value that parses but is not an authority:
+ * `localhost:<port>/api` would otherwise pass as `localhost:<port>`, and Bun prepends the
+ * Host to the routed path. */
+function parseAuthority(authority: string): { hostname: string; port: number } | undefined {
   try {
     const u = new URL(`http://${authority}`);
-    if (u.href !== `http://${u.host}/`) return false;
-    if (names.anyPort.has(u.hostname)) return true;
-    return names.exact.has(u.hostname) && (u.port || "80") === String(port);
+    if (u.href !== `http://${u.host}/`) return undefined;
+    return { hostname: u.hostname, port: Number(u.port || "80") };
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** The port and names a request's Host and Origin must match. */
+export interface OwnAddress {
+  port: number;
+  names: OwnNames;
+}
+
+const TUNNEL_EXACT_NAMES: ReadonlySet<string> = new Set(["localhost"]);
+
+/** The address this request must match: `bound`, unless its Host is `localhost` on another
+ * port; then that port, with `localhost` as the only exact name. A tunnel such as Rex's
+ * listens on another port when caret's is taken on the reader's device.
+ *
+ * Believing that Host is safe against DNS rebinding, because a browser resolves
+ * `localhost` to its own loopback, and against cross-site writes, because Origin is held
+ * to the same port, so a page on another `localhost` port stays foreign. */
+export function ownAddress(req: Request, bound: OwnAddress): OwnAddress {
+  const host = parseAuthority(req.headers.get("host") ?? "");
+  if (host?.hostname !== "localhost" || host.port === bound.port) return bound;
+  return { port: host.port, names: { ...bound.names, exact: TUNNEL_EXACT_NAMES } };
+}
+
+/** Whether an authority names THIS daemon — an `anyPort` name on any port, or an `exact`
+ * name on `port`. */
+function isOwnAuthority(authority: string, port: number, names: OwnNames): boolean {
+  const parsed = parseAuthority(authority);
+  if (parsed === undefined) return false;
+  if (names.anyPort.has(parsed.hostname)) return true;
+  return names.exact.has(parsed.hostname) && parsed.port === port;
 }
 
 /** Reject any request whose Host is not this daemon's own — the DNS-rebinding

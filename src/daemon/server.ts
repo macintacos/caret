@@ -19,6 +19,7 @@ import {
   isForwardedHttps,
   isSafeMethod,
   LIVE_CLIENT_WINDOW_MS,
+  ownAddress,
   ownNames,
 } from "@/daemon/guards.ts";
 import { createLiveness, type LivenessDeps } from "@/daemon/liveness.ts";
@@ -1324,8 +1325,9 @@ export function createServer(opts: CreateServerOptions): CaretServer {
   // bound port. Mirroring Bun's `readonly port: number | undefined` rather than
   // writing `port?: number` keeps the field's existence a compile-time contract: an
   // optional property would still typecheck against a Bun that dropped `port`, and
-  // every request would then 403 silently. `-1` is the fail-closed fallback — no
-  // authority can serialize a port to "-1", where `0` would match `Host: localhost:0`.
+  // every request not sent to `localhost` would then 403 silently. `-1` is the
+  // fail-closed fallback — no authority can serialize a port to "-1", where `0` would
+  // match `Host: 127.0.0.1:0`.
   async function handle(
     req: Request,
     self: { readonly port: number | undefined },
@@ -1336,7 +1338,8 @@ export function createServer(opts: CreateServerOptions): CaretServer {
     // Rebound once a handler learns the owner, so a later failure groups with its records.
     let failureLog = log;
     try {
-      const port = self.port ?? -1;
+      const bound = { port: self.port ?? -1, names };
+      const own = ownAddress(req, bound);
 
       // DNS-rebinding gate (EXC-1203): every method, ahead of the CSRF check. A
       // rebound page's Origin is already same-origin by the time it fires, so
@@ -1346,7 +1349,7 @@ export function createServer(opts: CreateServerOptions): CaretServer {
       // rather than `url.host`: Bun derives req.url FROM Host, so a missing or
       // unparseable Host — cases this must reject — would throw out of the
       // constructor into the catch-all and 500 instead.
-      if (isForeignHost(req, port, names)) {
+      if (isForeignHost(req, own.port, own.names)) {
         return new Response("host not recognized", { status: 403 });
       }
 
@@ -1358,7 +1361,8 @@ export function createServer(opts: CreateServerOptions): CaretServer {
       if (token !== null) {
         const denied = authGate(req, url, {
           token,
-          port,
+          port: own.port,
+          persistent: own.port === bound.port,
           // The raw bind: connectHostname (as `names` uses) maps 0.0.0.0 to loopback.
           secure: isForwardedHttps(req, cfg.hostname),
         });
@@ -1368,7 +1372,7 @@ export function createServer(opts: CreateServerOptions): CaretServer {
       // a future mutating verb is CSRF-protected by default. Safe methods (GET/HEAD)
       // fall through — the browser's same-origin policy already blocks a foreign
       // page from reading the response.
-      if (!isSafeMethod(method) && isCrossOrigin(req, port, names)) {
+      if (!isSafeMethod(method) && isCrossOrigin(req, own.port, own.names)) {
         return new Response("cross-origin request blocked", { status: 403 });
       }
       // The menubar app's reads skip the bracket: it polls /api/pending every few seconds
