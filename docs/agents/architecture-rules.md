@@ -225,9 +225,10 @@ bind and switch a token on; the rules below cover both shapes.
   asking the daemon or minting one. One deliberate exception: `caret band-link` prints the
   band's login link, so the token reaches Claude Code's capture of its stdout, the mod's
   `$.state` atom and the band's OSC 8 hyperlink target in the terminal — never a log or
-  the band's visible text. Never by `caret daemon`, whose stdout and stderr land in
-  `daemon-stderr.log`, which the `caret doctor` bundle ships unredacted; an integration
-  test pins that.
+  the band's visible text. With `--open` in a Rex pane on another device, the link is also
+  an argument to `rex open`; `band-link` drops that command's stderr, which can quote it.
+  Never by `caret daemon`, whose stdout and stderr land in `daemon-stderr.log`, which the
+  `caret doctor` bundle ships unredacted; an integration test pins that.
 - **Adapters reach the daemon only by spawning the caret CLI**, never over HTTP, so none
   bypasses the token. A new adapter that wants the daemon goes through `caret review` or
   another CLI command, which carries the token for it.

@@ -90,6 +90,7 @@ describe("userVisibleSurface", () => {
       "src/daemon/diagnostics.ts",
       "bin/caret-launcher",
       "src/lib/cmux.ts",
+      "src/lib/rex.ts",
       "src/lib/log-rotate.ts",
       "src/redact/core.ts",
     ];

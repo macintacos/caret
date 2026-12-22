@@ -24,7 +24,7 @@ caret supports macOS and Linux. Windows is best-effort.
 
 | Agent host | Version caret needs |
 | --- | --- |
-| Claude Code | No minimum that caret checks. The plan-waiting band needs 2.1.287 or later. |
+| Claude Code | No minimum that caret checks. The plan-waiting band needs 2.1.287 or later, or 2.1.314 in Rex. |
 | OpenCode v1 | 1.3.4 or later. An older v1 fails to load caret. |
 | OpenCode v2 | 2.0.29 or later. An older v2 loads caret, but caret can't take the plan as a file there, so the agent passes the plan text instead. |
 | pi | 1.5.0 or later. On an older pi, caret's review tool is off. |

@@ -130,7 +130,8 @@ wins. It gates:
   (doctor's per-adapter probes and checks), `src/daemon/diagnostics.ts`
 - logs and what they redact: `src/lib/log.ts`, `src/lib/log-rotate.ts`, `src/redact/**`
 - notifications: `src/lib/cmux.ts` (the unread mark on the cmux terminal pane the agent
-  runs in; browser notifications are in `ui/src/**`)
+  runs in) and `src/lib/rex.ts` (the blocked status on a Rex pane, and opening the plan on
+  the device showing it); browser notifications are in `ui/src/**`
 - update checks and the What's new dialog: `src/daemon/update-check.ts`,
   `src/daemon/update-changes.ts`, `src/lib/upstream.ts`
 - remote access: `src/daemon/address.ts`, `src/daemon/auth.ts`, `src/daemon/token.ts`

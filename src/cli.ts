@@ -29,6 +29,7 @@ import { runPrewarm } from "@/commands/prewarm.ts";
 import { runReconcileSubcommand } from "@/commands/reconcile.ts";
 import { runRedactSubcommand } from "@/commands/redact.ts";
 import { runReviewSubcommand } from "@/commands/review.ts";
+import { runRexStatusSubcommand } from "@/commands/rex-status.ts";
 import { runServe } from "@/commands/serve.ts";
 import { prodService } from "@/commands/service-target.ts";
 import { runSteerSubcommand } from "@/commands/steer.ts";
@@ -92,6 +93,12 @@ function buildProgram(): Command {
     .option("--session <id>", "the Claude Code or OpenCode session whose review to link")
     .option("--open", "open the link in a browser instead of printing it")
     .action((opts) => runBandLinkSubcommand(opts));
+
+  program
+    .command("rex-status")
+    .description("flag this Rex pane as waiting on a plan review (Claude Code's band)")
+    .option("--clear", "clear the flag instead")
+    .action((opts) => runRexStatusSubcommand(opts));
 
   program
     .command("steer")
