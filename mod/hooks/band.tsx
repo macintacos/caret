@@ -58,11 +58,11 @@ const bandWhile = async <T,>(
   const clear = async () => {
     settled = true;
     await update($, band, (cur) => (cur?.owner === owner ? null : cur));
-    const up = raised;
+    const cueRaised = raised;
     raised = undefined;
     // Lowered only once raised, so a quick decision never leaves a flag behind, and not
     // awaited, so it never holds up the review.
-    void up?.then(() => lowerCue($, rexCue)).catch(() => {});
+    void cueRaised?.then(() => lowerCue($, rexCue)).catch(() => {});
   };
   // An interrupt aborts the signal; nothing promises it settles `review`.
   const onAbort = () => void clear();

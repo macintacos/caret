@@ -50,11 +50,11 @@ test("a pane shown over the unix socket is remote only when the app is on anothe
     ["darwin", undefined, false],
     ["linux", undefined, false],
   ] as const;
-  for (const [platform, app, remote] of cases) {
-    const { run } = fakeRex(OWNER, "unix", app);
-    expect([platform, app, await paneIsRemote({ ...mac, platform, run })]).toEqual([
+  for (const [platform, appPlatform, remote] of cases) {
+    const { run } = fakeRex(OWNER, "unix", appPlatform);
+    expect([platform, appPlatform, await paneIsRemote({ ...mac, platform, run })]).toEqual([
       platform,
-      app,
+      appPlatform,
       remote,
     ]);
   }

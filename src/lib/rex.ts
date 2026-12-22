@@ -71,11 +71,11 @@ export async function paneIsRemote(deps: PaneIsRemoteDeps): Promise<boolean> {
   if (!owner) return assumeRemote(platform);
 
   const { client } = await askRex(run, ClientSchema, ["client", "inspect", owner]);
-  const here = platform === "darwin" ? "macos" : platform;
-  const appPlatform = client.info?.platform ?? here;
+  const thisPlatform = platform === "darwin" ? "macos" : platform;
+  const appPlatform = client.info?.platform ?? thisPlatform;
   // ponytail: an app of this same platform that connects over ssh:// may read as unix, so as
   // local; tell the two apart by the principal's process if that turns up.
-  return client.principal.transport !== "unix" || appPlatform !== here;
+  return client.principal.transport !== "unix" || appPlatform !== thisPlatform;
 }
 
 /** Open `url` on the device showing this pane; the result's stderr can quote the link. */
@@ -102,10 +102,10 @@ export function agentTty(processes: string, pid: number): string | undefined {
 
   let current = byPid.get(pid);
   // Deleting each visited pid ends the walk on a cycle, which a racing ps can print.
-  for (let at = pid; current; current = byPid.get(at)) {
+  for (let currentPid = pid; current; current = byPid.get(currentPid)) {
     if (!/^\?+$/.test(current.tty)) return current.tty;
-    byPid.delete(at);
-    at = current.parent;
+    byPid.delete(currentPid);
+    currentPid = current.parent;
   }
   return undefined;
 }
