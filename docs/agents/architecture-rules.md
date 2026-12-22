@@ -218,8 +218,9 @@ bind and switch a token on; the rules below cover both shapes.
   exists but holds no readable token stops it with its own terminal error, not a bind
   failure. CLI clients send it as `Authorization: Bearer` (`daemonFetch`). A browser logs
   in once with `?token=`: `authGate` (`src/daemon/auth.ts`) checks it in constant time,
-  sets a cookie named for the port the browser sees, and redirects with `token` stripped
-  and every other parameter kept.
+  sets a cookie named for the bound port, or on a `localhost` tunnel the tunnel's port,
+  and redirects with `token` stripped and every other parameter kept. The tunnel's cookie
+  ends with the browser session, since the tunnel's port can change on each open.
 - **The token is printed only to a terminal the user ran:** by `caret serve` after
   `runDaemon` returns, and by `caret login-link`, which reads the token file without
   asking the daemon or minting one. One deliberate exception: `caret band-link` prints the
@@ -266,23 +267,26 @@ bind and switch a token on; the rules below cover both shapes.
   blocked. It holds with the token on too, since a browser carries the auth cookie on a
   cross-site write.
 - **Two tiers of names** (`ownNames`). The **exact** tier — `127.0.0.1`, `localhost`,
-  `VANITY_HOST`, and the connect hostname of the bind — needs the right port too, so a
-  page on some other `http://localhost:<port>` (a Vite dev server, a locally-hosted app, a
-  dev server a malicious npm package started) is foreign rather than "loopback, therefore
-  us". The Vite dev proxy therefore rewrites both `Host` and `Origin` to the daemon's own
-  origin (`ui/vite.config.ts`) instead of the guard being widened to accommodate it. The
-  **any-port** tier is `daemon.hostnames`: matched on any port, with an `http:` or
-  `https:` Origin, because an HTTPS reverse proxy forwards its own Host (no caret port)
-  and the browser's `https://` Origin — authority-exact matching would 403 everything
-  through it. That divergence is scoped to names the user listed; a built-in name or any
-  other loopback name (`[::1]`, `127.x`) never joins the any-port tier, even when listed,
-  so listing `localhost` cannot make `http://localhost:3000` same-origin.
-- **On `localhost`, the right port is the one in the request's `Host`** (`addressedPort`,
-  `src/daemon/guards.ts`); every other exact name needs the bound port. A tunnel can
-  listen on another port than the daemon's: Rex picks a free one when caret's is taken on
-  the reader's device, and the browser then sends that port in both `Host` and `Origin`.
-  Both protections hold. A browser resolves `localhost` to its own loopback, so DNS
-  rebinding cannot put that name in front of a foreign page. A page on
+  `VANITY_HOST`, and the connect hostname of the bind — needs the bound port too
+  (`localhost` is the exception, below), so a page on some other `http://localhost:<port>`
+  (a Vite dev server, a locally-hosted app, a dev server a malicious npm package started)
+  is foreign rather than "loopback, therefore us". The Vite dev proxy therefore rewrites
+  both `Host` and `Origin` to the daemon's own origin (`ui/vite.config.ts`) instead of the
+  guard being widened to accommodate it. The **any-port** tier is `daemon.hostnames`:
+  matched on any port, with an `http:` or `https:` Origin, because an HTTPS reverse proxy
+  forwards its own Host (no caret port) and the browser's `https://` Origin —
+  authority-exact matching would 403 everything through it. That divergence is scoped to
+  names the user listed; a built-in name or any other loopback name (`[::1]`, `127.x`)
+  never joins the any-port tier, even when listed, so listing `localhost` cannot make
+  `http://localhost:3000` same-origin.
+- **An exact name needs the bound port, except that `localhost` may carry the port of the
+  request's own `Host`** (`ownAddress`, `src/daemon/guards.ts`). A tunnel can listen on
+  another port than the daemon's: Rex picks a free one when caret's is taken on the
+  reader's device, and the browser then sends that port in both `Host` and `Origin`. On a
+  tunnel's port, `localhost` is the only exact name in `Origin` as well as in `Host`.
+  `handle` calls `ownAddress` once and passes the result to every gate. The rebinding and
+  cross-site-write protections both hold. A browser resolves `localhost` to its own
+  loopback, so DNS rebinding cannot put that name in front of a foreign page. A page on
   `http://localhost:3000` that writes to the daemon sends the daemon's port in `Host` and
   3000 in `Origin`, and the mismatch refuses it. `caret.localhost` stays on the bound
   port, because some resolvers can be made to answer for it.

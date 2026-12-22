@@ -124,12 +124,13 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: DEV_API_TARGET,
-        // The daemon gates on an exact Host and an exact Origin (EXC-1203), and the
-        // browser sends the Vite dev origin for both. changeOrigin rewrites Host;
-        // http-proxy leaves Origin alone, so rewrite that too — speaking the daemon's
-        // own origin keeps dev working WITHOUT widening the guard. What stops this hop
-        // laundering a foreign request is Vite's `allowedHosts` default (loopback and
-        // `*.localhost` only); widening it for a tunnel re-opens both guards in dev.
+        // The dev page opens under `caret.localhost` on Vite's port, and the daemon
+        // admits that name in Host and Origin only on its own port (EXC-1203).
+        // changeOrigin rewrites Host; http-proxy leaves Origin alone, so rewrite that
+        // too — speaking the daemon's own origin keeps dev working WITHOUT widening the
+        // guard. What stops this hop laundering a foreign request is Vite's
+        // `allowedHosts` default (loopback and `*.localhost` only); widening it for a
+        // tunnel re-opens both guards in dev.
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on("proxyReq", (proxyReq) => proxyReq.setHeader("origin", DEV_API_TARGET));

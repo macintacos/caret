@@ -187,8 +187,8 @@ rendering takes clicks, and the `1` key runs the same command. `band-link` asks 
 app shows the pane (`src/lib/rex.ts`): the pane is local when that app connects directly
 and runs this machine's platform. For a remote one it runs `rex open` on `localhost`,
 which forwards the port and opens the page there; `caret.localhost` is not forwarded. When
-the port is taken on that device, Rex forwards from a free one, so the daemon accepts
-`localhost` on any port. `caret rex-status` marks the pane as blocked during a
+the port is taken on that device, Rex forwards from a free one, so the daemon accepts a
+`localhost` Host on any port. `caret rex-status` marks the pane as blocked during a
 `review_plan` call. During `ExitPlanMode`, Claude Code marks the pane itself but its
 dialog hides the band, so the mod also places the banner in the transcript.
 

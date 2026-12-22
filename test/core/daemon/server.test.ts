@@ -20,6 +20,7 @@ import {
   isForeignHost,
   isForwardedHttps,
   LIVE_CLIENT_WINDOW_MS,
+  ownAddress,
   ownNames,
 } from "@/daemon/guards.ts";
 import { VERSION } from "@/lib/build-id.ts";
@@ -898,7 +899,7 @@ test("isForeignHost: authority-exact, userinfo-proof, Host required (EXC-1203)",
   for (const name of ["localhost", "127.0.0.1", VANITY_HOST]) {
     expect(isForeignHost(req(`${name}:42718`), 42718)).toBe(false);
   }
-  expect(isForeignHost(req("127.0.0.1:42719"), 42718)).toBe(true); // right host, wrong port
+  expect(isForeignHost(req("localhost:42719"), 42718)).toBe(true); // right host, wrong port
   expect(isForeignHost(req("evil.com:42718"), 42718)).toBe(true);
   expect(isForeignHost(req("localhost:42718@evil.com"), 42718)).toBe(true); // userinfo dodge
   expect(isForeignHost(req("localhost:42718/api"), 42718)).toBe(true); // not an authority
@@ -928,29 +929,66 @@ test("isForeignHost: a configured name matches in any case and on any port", () 
   expect(isForeignHost(req("evil.com:42718"), 42718, names)).toBe(true);
 });
 
-test("isForeignHost: the vanity host stays port-exact even when listed in hostnames", () => {
+test("isForeignHost: built-in names stay port-exact even when listed in hostnames", () => {
   const req = (host: string) => new Request("http://x/", { headers: { Host: host } });
-  const names = ownNames("127.0.0.1", [VANITY_HOST]);
+  const names = ownNames("127.0.0.1", ["localhost", VANITY_HOST]);
+  expect(isForeignHost(req("localhost:3000"), 42718, names)).toBe(true);
   expect(isForeignHost(req(`${VANITY_HOST}:3000`), 42718, names)).toBe(true);
-  expect(isForeignHost(req(`${VANITY_HOST}:42718`), 42718, names)).toBe(false);
+  expect(isForeignHost(req("localhost:42718"), 42718, names)).toBe(false);
 });
 
-test("isForeignHost: localhost is admitted on a tunnel's port, which can differ from the daemon's", () => {
-  const req = (host: string) => new Request("http://x/", { headers: { Host: host } });
-  expect(isForeignHost(req("localhost:62212"), 42718)).toBe(false);
-  expect(isForeignHost(req("localhost"), 42718)).toBe(false); // a tunnel on port 80
-  expect(isForeignHost(req("localhost.evil.com:62212"), 42718)).toBe(true);
-  expect(isForeignHost(req("localhost:62212@evil.com"), 42718)).toBe(true);
-});
+describe("ownAddress: a daemon on 42718 behind a tunnel on another port", () => {
+  const bound = { port: 42718, names: ownNames("192.168.1.5", ["caret.home.lan"]) };
+  const hostRefused = (host: string) => {
+    const req = new Request("http://x/", { headers: { Host: host } });
+    const own = ownAddress(req, bound);
+    return isForeignHost(req, own.port, own.names);
+  };
+  const writeRefused = (host: string, origin: string) => {
+    const req = new Request("http://x/", { headers: { Host: host, Origin: origin } });
+    const own = ownAddress(req, bound);
+    return isCrossOrigin(req, own.port, own.names);
+  };
 
-test("isCrossOrigin: localhost is same-origin only with the port the request was sent to", () => {
-  const req = (host: string, origin: string) =>
-    new Request("http://x/", { headers: { Host: host, Origin: origin } });
-  const tunnel = "localhost:62212";
-  expect(isCrossOrigin(req(tunnel, `http://${tunnel}`), 42718)).toBe(false);
-  expect(isCrossOrigin(req(tunnel, "http://localhost:3000"), 42718)).toBe(true);
-  expect(isCrossOrigin(req("localhost:42718", `http://${tunnel}`), 42718)).toBe(true);
-  expect(isCrossOrigin(req(tunnel, `https://${tunnel}`), 42718)).toBe(true);
+  test.each([
+    "localhost:62212",
+    "localhost", // a tunnel on port 80
+    "localhost:42718",
+    "127.0.0.1:42718",
+    "caret.home.lan:8443",
+  ])("Host %s is accepted", (host) => {
+    expect(hostRefused(host)).toBe(false);
+  });
+
+  test.each([
+    "127.0.0.1:62212",
+    `${VANITY_HOST}:62212`,
+    "192.168.1.5:62212",
+    "localhost.evil.com:62212",
+    "localhost:62212@evil.com",
+    "localhost:62212/api",
+  ])("Host %s is refused", (host) => {
+    expect(hostRefused(host)).toBe(true);
+  });
+
+  test("the tunnel's own page may write", () => {
+    expect(writeRefused("localhost:62212", "http://localhost:62212")).toBe(false);
+  });
+
+  test.each([
+    "http://localhost:3000",
+    "http://localhost:42718", // the reader's own caret
+    "http://127.0.0.1:62212",
+    `http://${VANITY_HOST}:62212`,
+    "http://192.168.1.5:62212",
+    "https://localhost:62212",
+  ])("a page on %s may not write through the tunnel", (origin) => {
+    expect(writeRefused("localhost:62212", origin)).toBe(true);
+  });
+
+  test("a page on another localhost port may not write to the bound port", () => {
+    expect(writeRefused("localhost:42718", "http://localhost:62212")).toBe(true);
+  });
 });
 
 test("isForeignHost: listed loopback names stay off the any-port tier", () => {
@@ -1699,7 +1737,8 @@ test("a foreign Host is rejected on every method (DNS rebinding, EXC-1203)", asy
 
 test("a Host on an allowed hostname but the wrong port is rejected (EXC-1203)", async () => {
   // The check is authority-exact — an own hostname AND this daemon's bound port
-  // — not a hostname allowlist wearing a new name.
+  // — not a hostname allowlist wearing a new name. Only `localhost` may carry
+  // another port, a tunnel's.
   await boot();
   const res = await fetch(`${base}/api/reviews`, { headers: { Host: "127.0.0.1:1" } });
   expect(res.status).toBe(403);
@@ -1716,6 +1755,18 @@ test("an unrelated localhost port is not same-origin (EXC-1203)", async () => {
     body: JSON.stringify({ sessionId: "S", plan: "# x" }),
   });
   expect(res.status).toBe(403);
+});
+
+test("behind a tunnel on another port, only the tunnel's own localhost origin can write", async () => {
+  await boot();
+  const writeFrom = (origin: string) =>
+    fetch(`${base}/api/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Host: "localhost:8080", Origin: origin },
+      body: JSON.stringify({ sessionId: "S", plan: "# x" }),
+    });
+  expect((await writeFrom("http://localhost:8080")).ok).toBe(true);
+  expect((await writeFrom("http://127.0.0.1:8080")).status).toBe(403);
 });
 
 // ---- read-confidentiality posture (EXC-540) ----
