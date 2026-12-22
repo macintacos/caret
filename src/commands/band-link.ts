@@ -1,19 +1,23 @@
 // `caret band-link`: the link to a session's pending review, else caret's home page —
-// printed, or opened with --open. Two callers: Claude Code's plan-waiting band
-// (mod/hooks/band.tsx), and OpenCode's `/caret` command (opencode/caret.tui.ts), which
-// passes --session only on a session route. Both ask this CLI rather than the daemon, so
-// host, port, token and the [review] band setting resolve by caret's own rules.
+// printed, or opened with --open. Three callers: Claude Code's plan-waiting band
+// (mod/hooks/band.tsx), OpenCode's `caret.open` command (opencode/caret.tui.ts), which
+// passes --session only on a session route, and pi's `ctrl+alt+o` (pi/notice.ts). All ask
+// this CLI rather than the daemon, so host, port, token and the [review] band setting
+// resolve by caret's own rules.
 //
 // Like `caret reconcile`, it GATES NOTHING: every failure is a SILENT exit 0 with no
-// stdout (no link means no band), never the CLI's fail-safe deny line. It never logs
-// the URL, which can carry the login token.
+// stdout (no link means no band), never the CLI's fail-safe deny line. The one exception
+// is --open failing to reach another device through Rex, which prints a line for the
+// reader; only the band shows it. It never logs the URL, which can carry the login token.
 
 import { bootHookLogging } from "@/commands/boot.ts";
 import { browserLoginToken, openBrowser } from "@/commands/review.ts";
 import { loadSettings } from "@/config/settings.ts";
 import { daemonBaseUrl, localHostname } from "@/daemon/address.ts";
 import { sessionReview } from "@/daemon/client.ts";
-import { logDebug, setLogContext } from "@/lib/log.ts";
+import { logDebug, logWarn, setLogContext } from "@/lib/log.ts";
+import { assumeRemote, openOnDevice, paneIsRemote } from "@/lib/rex.ts";
+import { runCommand } from "@/lib/run.ts";
 import { browserReviewLink } from "@/review/orchestrate.ts";
 
 export interface BandLinkDeps {
@@ -35,6 +39,27 @@ export async function awaitPendingReview(
     if (id !== undefined) return id;
   }
   return undefined;
+}
+
+/** Open `url` where the reader is: through Rex on the device showing this pane, else in this
+ * machine's browser. Returns a line for the reader when Rex could not. */
+async function openForReader(url: string): Promise<string | undefined> {
+  const { env, platform } = process;
+  const remote = await paneIsRemote({ env, platform, run: runCommand }).catch((err: unknown) => {
+    logWarn("band", "rex could not say who shows the pane", { reason: String(err) });
+    return assumeRemote(platform);
+  });
+  logDebug("band", "opening link", { remote });
+  if (!remote) {
+    openBrowser(url);
+    return undefined;
+  }
+
+  const { code } = await openOnDevice(runCommand, url);
+  if (code === 0) return undefined;
+  // rex's own stderr can quote the link, so neither the log nor the reader gets it.
+  logWarn("band", "rex could not open the link", { exitCode: code });
+  return "Rex could not open the plan on your device. Check that Remote Control is on in that Rex app's settings.";
 }
 
 export async function runBandLinkSubcommand(opts: {
@@ -67,8 +92,12 @@ export async function runBandLinkSubcommand(opts: {
         reviewId,
         browserLoginToken(s.daemon),
       );
-      if (opts.open) openBrowser(url);
-      else process.stdout.write(`${url}\n`);
+      if (opts.open) {
+        const complaint = await openForReader(url);
+        if (complaint) process.stdout.write(`${complaint}\n`);
+      } else {
+        process.stdout.write(`${url}\n`);
+      }
     }
   } catch (err) {
     logDebug("band", "band link skipped", { err: String(err) });

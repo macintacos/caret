@@ -75,9 +75,10 @@ When a change updates a page:
 - A remote-access change (sign-in, the token, the `host` and `hostnames` settings) goes in
   `docs/how-to/remote-access.md`.
 - A change to a host's minimum version goes in `docs/reference/platform-support.md`.
-- Runtime behaviour a user sees (notifications, cmux unread marks, what a log record
-  carries or redacts, a diagnostics subcommand) goes in the matching how-to page. Logging
-  conventions for contributors belong in [`logging-rules.md`](../logging-rules.md).
+- Runtime behaviour a user sees (notifications, cmux unread marks, a Rex pane's blocked
+  status, what a log record carries or redacts, a diagnostics subcommand) goes in the
+  matching how-to page. Logging conventions for contributors belong in
+  [`logging-rules.md`](../logging-rules.md).
 
 Writing a page:
 

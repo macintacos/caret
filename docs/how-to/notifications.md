@@ -119,15 +119,48 @@ To turn the band off, turn off the **Plan-waiting band** switch in
 change applies from the next review; a band already showing stays until its review ends.
 Claude Code's `disableAllHooks` and `--safe-mode` also turn it off.
 
+#### In Rex
+
+In a [Rex](https://www.superlogical.com/rex/docs) terminal, the 🥕 band opens the plan on
+the device you are looking at, even when caret runs on another computer. Press `1` in an
+empty prompt or, with fullscreen rendering, click or tap the band. Rex forwards caret's
+port to that device and opens the review page in its browser, so there is nothing to set
+up in caret.
+
+While a plan waits, its Rex tab is also marked as needing you, and Rex notifies you as its
+own settings say. The mark clears when the review ends. A Rex notification opens the tab,
+not the plan, so open the plan from there.
+
+- **Turn on Remote Control** in the settings of the Rex app on the device you read on.
+    Rex opens no page there without it, and caret shows a message when Rex refuses.
+- **Use Claude Code 2.1.314 or later, with fullscreen rendering.** The 🥕 banner is then
+    a button you click or tap. Without fullscreen rendering, it is a plain link that works
+    only on the computer caret runs on. `1` still opens the plan on the device showing the
+    terminal, except in plan mode.
+- **In plan mode,** Claude Code's approval dialog covers the band and takes the keys, so
+    `1` picks the dialog's first answer. Click or tap the 🥕 banner above the dialog
+    instead. Without fullscreen rendering, you can't open the plan on another device from
+    plan mode.
+- **If the device runs its own caret,** the two want the same port, and Rex can't
+    forward this one. Give one of them another
+    [`daemon.port`](../reference/config-file.md), or
+    [open caret from another device](remote-access.md) without Rex.
+
+Turning the band off turns all of this off.
+
 ### OpenCode
 
 On OpenCode v2, `ctrl+x p` opens the waiting plan; see
-[Install caret § OpenCode](install.md#opencode).
+[Install caret § OpenCode](install.md#opencode). In a Rex terminal, it opens the plan on
+the device showing the terminal; that device's Rex app needs Remote Control on, and
+nothing shows if Rex refuses.
 
 ### pi
 
 pi shows a notice above the editor and `^ plan waiting` in its footer, and `ctrl+alt+o`
-opens the plan; see [Install caret § pi](install.md#pi).
+opens the plan; see [Install caret § pi](install.md#pi). In a Rex terminal, the shortcut
+opens the plan on the device showing the terminal; that device's Rex app needs Remote
+Control on, and nothing shows if Rex refuses.
 
 ## Clear cmux unread marks
 

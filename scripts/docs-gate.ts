@@ -75,7 +75,7 @@ export const USER_VISIBLE: readonly { surface: string; globs: readonly string[] 
     surface: "logs and what they redact",
     globs: ["src/lib/log.ts", "src/lib/log-rotate.ts", "src/redact/**"],
   },
-  { surface: "notifications", globs: ["src/lib/cmux.ts"] },
+  { surface: "notifications", globs: ["src/lib/cmux.ts", "src/lib/rex.ts"] },
   {
     surface: "update checks and What's new",
     globs: ["src/daemon/update-check.ts", "src/daemon/update-changes.ts", "src/lib/upstream.ts"],

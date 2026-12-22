@@ -21,6 +21,7 @@ Find the row that matches what you came here to do, then follow the link.
 | Tell which plans arrived while you were reading another one | [Get notified about plans § Find plans you have not read](how-to/notifications.md#find-plans-you-have-not-read) |
 | Clear a cmux pane's unread mark from a review | [Get notified about plans § Clear cmux unread marks](how-to/notifications.md#clear-cmux-unread-marks) |
 | Find out what the mark on the settings button means, or stop update notices | [Install caret § When an update is out](how-to/install.md#when-an-update-is-out) |
+| Open a waiting plan on the device showing a Rex terminal | [Get notified about plans § In Rex](how-to/notifications.md#in-rex) |
 | Open the review UI from another device, or log every device out | [Open caret from another device](how-to/remote-access.md) |
 | Have an agent on another computer send its plans to the server's caret | [Send plans to caret on a server](how-to/remote-review.md) |
 | Stop caret starting with your machine, or remove it | [Turn caret off](how-to/turn-off.md) |

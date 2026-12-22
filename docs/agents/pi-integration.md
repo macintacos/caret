@@ -133,8 +133,10 @@ Non-goals:
 
 **`pi/notice.ts` shows a pending-plan row above the editor and a `caret` footer status**,
 `^ plan waiting` or `^ planning`. `ctrl+alt+o` opens the waiting plan through a detached
-`caret band-link --session <id> --open`. In RPC mode the notice is one plain line with no
-action, since an RPC client has no keybinding to name.
+`caret band-link --session <id> --open`. In a Rex pane shown on another device that opens
+the plan there, and the line it prints when Rex refuses is dropped, because the spawn
+ignores stdout. In RPC mode the notice is one plain line with no action, since an RPC
+client has no keybinding to name.
 
 The shortcut is `ctrl+alt+o`, `o` for open. pi binds every `ctrl+letter`, and macOS window
 managers such as Rectangle and Magnet take `ctrl+option+c` for "center window". pi binds

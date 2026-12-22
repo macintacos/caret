@@ -157,7 +157,7 @@ function reviewUrl(baseUrl: string, hostname: string, id?: string): string {
   return id === undefined ? `${u.origin}/` : `${u.origin}/?review=${id}`;
 }
 
-/** The link caret opens in this machine's browser: `reviewUrl`, logged in when `token` is set. */
+/** The link caret opens in the reader's browser: `reviewUrl`, logged in when `token` is set. */
 export function browserReviewLink(
   baseUrl: string,
   hostname: string,
