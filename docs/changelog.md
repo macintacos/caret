@@ -3,6 +3,45 @@
 Every caret release, newest first, as its
 [GitHub Release](https://github.com/macintacos/caret/releases) describes it.
 
+## v1.11.5
+
+Released 2026-12-22 ·
+[GitHub release](https://github.com/macintacos/caret/releases/tag/v1.11.5)
+
+caret 1.11.5 opens a waiting plan on the device you're reading from when Claude Code runs
+in a [Rex](https://www.superlogical.com/rex/docs) terminal: tap the 🥕 band on an iPad and
+the review opens in the iPad's browser, even though caret runs on another computer. It
+also marks the Rex tab while a plan waits.
+
+### Added
+
+- In a Rex pane shown on another device, the 🥕 band opens the plan in that device's
+    browser. Press `1` in an empty prompt or, with fullscreen rendering on Claude Code
+    2.1.314 or later, click or tap the band. Rex forwards caret's port, or a free one when
+    the device already uses it, so there is nothing to set up in caret. Remote Control
+    must be on in that device's Rex app; it is off by default. OpenCode's and pi's
+    shortcuts for opening the plan open it there too. See
+    [In Rex](https://macintacos.github.io/caret/how-to/notifications/#in-rex).
+- While a plan waits, its Rex tab is marked as needing you, and Rex notifies you as its
+    own settings say. The mark clears when the review ends.
+- In plan mode, where Claude Code's dialog hides the band, a 🥕 banner sits above the
+    dialog in a Rex pane. With fullscreen rendering you can click or tap it. It also needs
+    Claude Code 2.1.314 or later.
+
+### Changed
+
+- When pressing `1` can't open the plan, Claude Code shows a message instead of doing
+    nothing.
+
+### Fixed
+
+- The review page loads through a tunnel that uses another local port, such as
+    `ssh -L 5000:localhost:42718`. caret used to refuse it with `403 host not recognized`.
+    Open it as `localhost`; with token login on, that login lasts until the browser
+    closes.
+
+**Full Changelog**: https://github.com/macintacos/caret/compare/v1.11.4...v1.11.5
+
 ## v1.11.4
 
 Released 2026-12-14 ·
