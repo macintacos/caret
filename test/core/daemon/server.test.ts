@@ -898,7 +898,7 @@ test("isForeignHost: authority-exact, userinfo-proof, Host required (EXC-1203)",
   for (const name of ["localhost", "127.0.0.1", VANITY_HOST]) {
     expect(isForeignHost(req(`${name}:42718`), 42718)).toBe(false);
   }
-  expect(isForeignHost(req("localhost:42719"), 42718)).toBe(true); // right host, wrong port
+  expect(isForeignHost(req("127.0.0.1:42719"), 42718)).toBe(true); // right host, wrong port
   expect(isForeignHost(req("evil.com:42718"), 42718)).toBe(true);
   expect(isForeignHost(req("localhost:42718@evil.com"), 42718)).toBe(true); // userinfo dodge
   expect(isForeignHost(req("localhost:42718/api"), 42718)).toBe(true); // not an authority
@@ -928,12 +928,29 @@ test("isForeignHost: a configured name matches in any case and on any port", () 
   expect(isForeignHost(req("evil.com:42718"), 42718, names)).toBe(true);
 });
 
-test("isForeignHost: built-in names stay port-exact even when listed in hostnames", () => {
+test("isForeignHost: the vanity host stays port-exact even when listed in hostnames", () => {
   const req = (host: string) => new Request("http://x/", { headers: { Host: host } });
-  const names = ownNames("127.0.0.1", ["localhost", VANITY_HOST]);
-  expect(isForeignHost(req("localhost:3000"), 42718, names)).toBe(true);
+  const names = ownNames("127.0.0.1", [VANITY_HOST]);
   expect(isForeignHost(req(`${VANITY_HOST}:3000`), 42718, names)).toBe(true);
-  expect(isForeignHost(req("localhost:42718"), 42718, names)).toBe(false);
+  expect(isForeignHost(req(`${VANITY_HOST}:42718`), 42718, names)).toBe(false);
+});
+
+test("isForeignHost: localhost is admitted on a tunnel's port, which can differ from the daemon's", () => {
+  const req = (host: string) => new Request("http://x/", { headers: { Host: host } });
+  expect(isForeignHost(req("localhost:62212"), 42718)).toBe(false);
+  expect(isForeignHost(req("localhost"), 42718)).toBe(false); // a tunnel on port 80
+  expect(isForeignHost(req("localhost.evil.com:62212"), 42718)).toBe(true);
+  expect(isForeignHost(req("localhost:62212@evil.com"), 42718)).toBe(true);
+});
+
+test("isCrossOrigin: localhost is same-origin only with the port the request was sent to", () => {
+  const req = (host: string, origin: string) =>
+    new Request("http://x/", { headers: { Host: host, Origin: origin } });
+  const tunnel = "localhost:62212";
+  expect(isCrossOrigin(req(tunnel, `http://${tunnel}`), 42718)).toBe(false);
+  expect(isCrossOrigin(req(tunnel, "http://localhost:3000"), 42718)).toBe(true);
+  expect(isCrossOrigin(req("localhost:42718", `http://${tunnel}`), 42718)).toBe(true);
+  expect(isCrossOrigin(req(tunnel, `https://${tunnel}`), 42718)).toBe(true);
 });
 
 test("isForeignHost: listed loopback names stay off the any-port tier", () => {
@@ -1684,7 +1701,7 @@ test("a Host on an allowed hostname but the wrong port is rejected (EXC-1203)", 
   // The check is authority-exact — an own hostname AND this daemon's bound port
   // — not a hostname allowlist wearing a new name.
   await boot();
-  const res = await fetch(`${base}/api/reviews`, { headers: { Host: "localhost:1" } });
+  const res = await fetch(`${base}/api/reviews`, { headers: { Host: "127.0.0.1:1" } });
   expect(res.status).toBe(403);
 });
 

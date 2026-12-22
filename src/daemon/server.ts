@@ -13,6 +13,7 @@ import { DEFAULTS } from "@/config/settings.ts";
 import { connectHostname } from "@/daemon/address.ts";
 import { authGate } from "@/daemon/auth.ts";
 import {
+  addressedPort,
   isClientLive,
   isCrossOrigin,
   isForeignHost,
@@ -1324,7 +1325,7 @@ export function createServer(opts: CreateServerOptions): CaretServer {
   // bound port. Mirroring Bun's `readonly port: number | undefined` rather than
   // writing `port?: number` keeps the field's existence a compile-time contract: an
   // optional property would still typecheck against a Bun that dropped `port`, and
-  // every request would then 403 silently. `-1` is the fail-closed fallback — no
+  // every request not sent to `localhost` would then 403 silently. `-1` is the fail-closed fallback — no
   // authority can serialize a port to "-1", where `0` would match `Host: localhost:0`.
   async function handle(
     req: Request,
@@ -1358,7 +1359,7 @@ export function createServer(opts: CreateServerOptions): CaretServer {
       if (token !== null) {
         const denied = authGate(req, url, {
           token,
-          port,
+          port: addressedPort(req, port),
           // The raw bind: connectHostname (as `names` uses) maps 0.0.0.0 to loopback.
           secure: isForwardedHttps(req, cfg.hostname),
         });

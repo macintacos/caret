@@ -32,7 +32,8 @@ export function isSafeMethod(method: string): boolean {
 
 /** The names the daemon answers to, in two tiers. */
 export interface OwnNames {
-  /** Admitted only on the bound port: the built-in names and the connect hostname. */
+  /** Admitted only on the port the request was addressed to (`addressedPort`): the
+   * built-in names and the connect hostname. */
   exact: ReadonlySet<string>;
   /** `daemon.hostnames` — admitted on any port, over http or https, so an HTTPS
    * reverse proxy forwarding its own Host and Origin still passes. */
@@ -64,23 +65,39 @@ export function ownNames(connectHostname: string, hostnames: readonly string[]):
   };
 }
 
-/** Whether an authority ("host" or "host:port") names THIS daemon — an `anyPort`
- * name on any port, or an `exact` name on its bound port. Parsed through URL so
- * `localhost` and `localhost:80` normalize alike ("80" is the default the `http://`
- * parse prefix implies), hostnames compare lowercased, and a userinfo dodge
- * (`localhost:42718@evil.com`) resolves to the hostname that actually applies. The
- * href round-trip rejects a value that parses but is not an authority:
+/** An authority ("host" or "host:port") split into its parts, or undefined when it is not
+ * one. Parsed through URL so `localhost` and `localhost:80` normalize alike ("80" is the
+ * default the `http://` parse prefix implies), hostnames compare lowercased, and a
+ * userinfo dodge (`localhost:42718@evil.com`) resolves to the hostname that actually
+ * applies. The href round-trip rejects a value that parses but is not an authority:
  * `localhost:<port>/api` would otherwise answer "yes, that's me" to a Host that Bun
  * then prepends to the routed path. */
-function isOwnAuthority(authority: string, port: number, names: OwnNames): boolean {
+function parseAuthority(authority: string): { hostname: string; port: number } | undefined {
   try {
     const u = new URL(`http://${authority}`);
-    if (u.href !== `http://${u.host}/`) return false;
-    if (names.anyPort.has(u.hostname)) return true;
-    return names.exact.has(u.hostname) && (u.port || "80") === String(port);
+    if (u.href !== `http://${u.host}/`) return undefined;
+    return { hostname: u.hostname, port: Number(u.port || "80") };
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** The port the browser sent this request to: the one its Host names for `localhost`,
+ * else `boundPort`. A tunnel can listen on another port than the daemon's, as Rex's does
+ * when that port is taken on the reader's device. Only `localhost` is believed: a browser
+ * resolves it to its own loopback, so DNS rebinding cannot put it in front of a foreign
+ * page. */
+export function addressedPort(req: Request, boundPort: number): number {
+  const host = parseAuthority(req.headers.get("host") ?? "");
+  return host?.hostname === "localhost" ? host.port : boundPort;
+}
+
+/** Whether an authority names THIS daemon — an `anyPort` name on any port, or an `exact`
+ * name on `port`. */
+function isOwnAuthority(authority: string, port: number, names: OwnNames): boolean {
+  const own = parseAuthority(authority);
+  if (own === undefined) return false;
+  return names.anyPort.has(own.hostname) || (names.exact.has(own.hostname) && own.port === port);
 }
 
 /** Reject any request whose Host is not this daemon's own — the DNS-rebinding
@@ -95,7 +112,7 @@ export function isForeignHost(
   names: OwnNames = LOOPBACK_NAMES,
 ): boolean {
   const host = req.headers.get("host");
-  return host === null || !isOwnAuthority(host, port, names);
+  return host === null || !isOwnAuthority(host, addressedPort(req, port), names);
 }
 
 /** Whether a serialized origin is one the daemon serves itself under — an `http:`
@@ -123,7 +140,7 @@ export function isCrossOrigin(
   names: OwnNames = LOOPBACK_NAMES,
 ): boolean {
   const origin = req.headers.get("origin");
-  if (origin && !isOwnOrigin(origin, port, names)) return true;
+  if (origin && !isOwnOrigin(origin, addressedPort(req, port), names)) return true;
   const site = req.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return true;
   return false;

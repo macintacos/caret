@@ -186,11 +186,11 @@ There, under fullscreen rendering, the band is a button that runs
 rendering takes clicks, and the `1` key runs the same command. `band-link` asks Rex which
 app shows the pane (`src/lib/rex.ts`): the pane is local when that app connects directly
 and runs this machine's platform. For a remote one it runs `rex open` on `localhost`,
-which forwards the port and opens the page there; `caret.localhost` is not forwarded. The
-forward keeps the port, so the daemon's Host check passes unchanged. `caret rex-status`
-marks the pane as blocked during a `review_plan` call. During `ExitPlanMode`, Claude Code
-marks the pane itself but its dialog hides the band, so the mod also places the banner in
-the transcript.
+which forwards the port and opens the page there; `caret.localhost` is not forwarded. When
+the port is taken on that device, Rex forwards from a free one, so the daemon accepts
+`localhost` on any port. `caret rex-status` marks the pane as blocked during a
+`review_plan` call. During `ExitPlanMode`, Claude Code marks the pane itself but its
+dialog hides the band, so the mod also places the banner in the transcript.
 
 Beside the hooks, the plugin starts a stdio MCP server, `caret mcp`, declared in
 `.claude-plugin/plugin.json`. It serves one tool, `review_plan`, which a skill can call to

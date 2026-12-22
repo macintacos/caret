@@ -161,6 +161,25 @@ test("a valid login link sets the cookie and redirects without the token", async
   expect(cookie).not.toContain("Secure");
 });
 
+test("a login through a tunnel on another port keeps its own cookie, and its page can write", async () => {
+  const { d, token } = await bootAuthed();
+  const Host = "localhost:62212";
+  const res = await fetch(`${d.url}/?token=${token}&review=abc`, {
+    redirect: "manual",
+    headers: { Host },
+  });
+  expect(res.status).toBe(303);
+  const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  expect(cookie).toStartWith("caret-auth-62212=");
+
+  const write = await fetch(`${d.url}/api/reviews`, {
+    method: "POST",
+    headers: { ...json, Host, Origin: `http://${Host}`, Cookie: cookie },
+    body: JSON.stringify({ sessionId: "S", cwd: "/tmp/p", plan: "# T" }),
+  });
+  expect(write.ok).toBe(true);
+});
+
 test("a login through an HTTPS proxy on a loopback bind marks the cookie Secure", async () => {
   const { d, token } = await bootAuthed();
   const res = await fetch(`${d.url}/?token=${token}`, {

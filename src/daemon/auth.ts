@@ -13,7 +13,8 @@ const REJECTION_PAGE =
 /** The challenge on every gate 401; the client keys DaemonAuthError on it. */
 export const AUTH_CHALLENGE = 'Bearer realm="caret"';
 
-/** The auth cookie's name; the port keeps two daemons on one hostname apart. */
+/** The auth cookie's name; the port the browser sees keeps two daemons on one hostname
+ * apart. */
 function authCookieName(port: number): string {
   return `caret-auth-${port}`;
 }
