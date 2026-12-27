@@ -33,8 +33,8 @@ export const CURSOR_SCROLLOFF = 5;
  * their media queries — this file is the canonical source those literals must
  * match.
  *
- * Values are grounded in a narrow-width screenshot audit, not generic
- * breakpoints:
+ * The tight and narrow values are grounded in a narrow-width screenshot audit,
+ * not generic breakpoints:
  * - {@link MIN_APP_WIDTH_PX} — the supported minimum, the width WCAG 2.2's Reflow
  *   asks a page to fit. `.shell` takes it as a `min-width` floor, so below it the
  *   window scrolls horizontally instead of the layout collapsing further.

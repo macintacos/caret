@@ -147,9 +147,9 @@ a folding phone.
   buttons, and every bar would then need insets.
 - **The page's background is `--body`, not `--paper`.** Safari shows it in the strip
   behind its buttons, where `--paper` left a seam beside caret's bars.
-- **On touch, the preview's sides match, at 12px.** The left side was about 42px, the room
-  for the "+". A touch device doesn't need it, because a tap on a line adds a comment. The
-  user asked for the sides to look balanced.
+- **On a phone, the preview's sides match, at 12px.** The left side was about 42px, the
+  room for the "+". A touch device doesn't need it, because a tap on a line adds a
+  comment. The user asked for the sides to look balanced.
 - **A comment in the source view ends inside the pane at every width.** Its card ran about
   20px past, which hid part of Discard.
 
