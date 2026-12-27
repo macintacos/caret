@@ -14,7 +14,10 @@
 // All of it is layout a browser decides (docs/agents/browser-testing.md): the
 // docking edge comes from a live matchMedia subscription, the sizes from real
 // rects, and the drag from real pointer events. The clamping math itself stays a
-// unit (ui/src/lib/fileDrawer.test.ts).
+// unit (ui/src/lib/fileDrawer.test.ts). So does the reuse of one text range across
+// line reads (ui/src/lib/previewLines.test.ts); the drag test here counts every range
+// created on the real drag path, so it also catches a line reader that bypasses
+// `rangeOver`.
 
 import type { Page } from "@playwright/test";
 
@@ -1020,31 +1023,45 @@ test("the first file the plan cites in each language is read ahead of any open",
 });
 
 /** Seed `plan` (which cites `src/cache.ts`) at `cwd` with the outline hidden and a comment
- * on each of `commented`, open the drawer docked right at `WIDE`, then switch the plan to
- * the preview. */
+ * on each line that starts with one of `commented`, open the drawer docked right at `WIDE`,
+ * then switch the plan to the preview. */
 async function openPreviewDrawer(
   daemon: Daemon,
   page: Page,
-  cwd: string,
-  plan: string,
-  commented: readonly number[] = [],
+  { cwd, plan, commented = [] }: { cwd: string; plan: string; commented?: readonly string[] },
 ): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("caret.planOutline", "hidden"));
   const id = await daemon.seed({ cwd, plan });
-  await daemon.putDraft(id, {
-    annotations: commented.map((line) => ({
-      id: `ann-${line}`,
-      startLine: line,
-      endLine: line,
-      comment: `note on ${line}`,
-    })),
-  });
+
+  if (commented.length > 0) {
+    // The daemon reflows the plan on ingest, so the lines come from the stored text.
+    const lines = ((await daemon.getReview(id)).body?.currentPlan ?? "").split("\n");
+    await daemon.putDraft(id, {
+      annotations: commented.map((start) => {
+        const line = lines.findIndex((l) => l.startsWith(start)) + 1;
+        return { id: `ann-${line}`, startLine: line, endLine: line, comment: `note on ${line}` };
+      }),
+    });
+  }
+
   await page.setViewportSize(WIDE);
   await page.goto("/");
   await waitPastSafeModeGrace(page);
   await openPreview(page);
   await sourceToggle(page).click();
   await expect(page.locator(PLAN_PREVIEW)).toBeVisible();
+}
+
+/** Press the drawer's resize handle and move it by `dx`, leaving the button down. */
+async function dragHandle(page: Page, dx: number): Promise<void> {
+  const box = await page.getByRole("separator", { name: "Resize file preview" }).boundingBox();
+  if (!box) throw new Error("the handle did not render");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 8 });
 }
 
 test("a right-docked drawer that narrows the plan below the column rewraps the preview", async ({
@@ -1054,7 +1071,7 @@ test("a right-docked drawer that narrows the plan below the column rewraps the p
   const proj = await makeProject({ "src/cache.ts": CACHE_TS });
   try {
     const plan = ["# Refs", "Edit `src/cache.ts` to fix it.", ROWS_PROSE].join("\n\n");
-    await openPreviewDrawer(daemon, page, proj.dir, plan);
+    await openPreviewDrawer(daemon, page, { cwd: proj.dir, plan });
 
     expect(await columnFits(page)).toBe(false);
     await expect.poll(() => textInsidePlan(page)).toBe(true);
@@ -1071,7 +1088,7 @@ test("dragging the drawer edge rewraps the preview during the drag", async ({ da
     const plan = ["# Refs", "Edit `src/cache.ts` to fix it.", ROWS_PROSE, ...paragraphs].join(
       "\n\n",
     );
-    await openPreviewDrawer(daemon, page, proj.dir, plan);
+    await openPreviewDrawer(daemon, page, { cwd: proj.dir, plan });
     // Safari has no overflow-anchor; Chromium's would hold the place without the hold.
     await page.addStyleTag({ content: `${PLAN_SURFACE} { overflow-anchor: none; }` });
 
@@ -1085,12 +1102,7 @@ test("dragging the drawer edge rewraps the preview during the drag", async ({ da
     await markReadingLine(page);
     const offset = await readingOffset(page);
 
-    const box = await page.getByRole("separator", { name: "Resize file preview" }).boundingBox();
-    if (!box) throw new Error("the handle did not render");
-    const y = box.y + box.height / 2;
-    await page.mouse.move(box.x + box.width / 2, y);
-    await page.mouse.down();
-    await page.mouse.move(box.x - 200, y, { steps: 8 });
+    await dragHandle(page, -200);
 
     await expect.poll(() => rowStarts(page, line)).not.toEqual(base);
     expect(await planFits(page)).toBe(true);
@@ -1104,22 +1116,24 @@ test("dragging the drawer edge rewraps the preview during the drag", async ({ da
 });
 
 /** From here on, count the text ranges the page creates and how often it measures one. */
-function countRanges(page: Page): Promise<void> {
-  return page.evaluate(() => {
+const countRanges = (page: Page) =>
+  page.evaluateHandle(() => {
     const counts = { created: 0, measured: 0 };
-    Object.assign(window, { __ranges: counts });
+
     const { createRange } = Document.prototype;
-    const { getClientRects } = Range.prototype;
     Document.prototype.createRange = function () {
       counts.created++;
       return createRange.call(this);
     };
+
+    const { getClientRects } = Range.prototype;
     Range.prototype.getClientRects = function () {
       counts.measured++;
       return getClientRects.call(this);
     };
+
+    return counts;
   });
-}
 
 // Every live Range slows each later DOM change, so a drag that leaves one behind per line
 // read stutters. Counted, not timed: the ratio is about 0.08 with the reused range and 1.08
@@ -1132,28 +1146,19 @@ test("a drag over a commented preview reuses its range from one line read to the
   try {
     const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}. ${ROWS_PROSE}`);
     const plan = ["# Refs", "Edit `src/cache.ts` to fix it.", ...paragraphs].join("\n\n");
-    const commented = Array.from({ length: 20 }, (_, i) => 5 + i * 5);
-    await openPreviewDrawer(daemon, page, proj.dir, plan, commented);
+    const commented = Array.from({ length: 20 }, (_, i) => `Paragraph ${i + 1}. `);
+    await openPreviewDrawer(daemon, page, { cwd: proj.dir, plan, commented });
     await expect(page.locator("[data-annotation-card]")).toHaveCount(20);
 
-    const box = await page.getByRole("separator", { name: "Resize file preview" }).boundingBox();
-    if (!box) throw new Error("the handle did not render");
-    const y = box.y + box.height / 2;
-    await countRanges(page);
-    await page.mouse.move(box.x + box.width / 2, y);
-    await page.mouse.down();
-    await page.mouse.move(box.x - 200, y, { steps: 8 });
+    const ranges = await countRanges(page);
+
+    await dragHandle(page, -200);
     await page.mouse.up();
 
+    // A slow host can merge the whole drag into one rewrap, which alone measures about 2,800.
+    await expect.poll(() => ranges.evaluate((r) => r.measured)).toBeGreaterThan(1000);
     await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const { created, measured } = (
-            window as unknown as { __ranges: { created: number; measured: number } }
-          ).__ranges;
-          return created / measured;
-        }),
-      )
+      .poll(() => ranges.evaluate(({ created, measured }) => created / measured))
       .toBeLessThan(0.5);
   } finally {
     await proj.cleanup();

@@ -392,9 +392,7 @@ describe("composer scratches", () => {
   });
 
   test("setScratches does not reschedule when the scratches are unchanged", () => {
-    // The controller reseeds on load / switch / version change, echoing the just-
-    // served set back through App's onChange mirror. An unchanged set must not schedule
-    // a redundant PUT (nor flip pendingSaveId onto the freshly-seeded review).
+    // An echo of the served set can also arrive after the review has loaded.
     const store = makeStore();
     const { autosave, timer } = build(store, () => "r1");
     autosave.syncActive(review({ composerScratches: [scratch(2, "wip")] }));

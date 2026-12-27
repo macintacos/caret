@@ -9,8 +9,9 @@
 // nodes, real hover, real mouse drags and clicks building native selections, real
 // wrapping under keyboard visual mode and comments, the slots' placement and the
 // reveal's scroll geometry, the discard popover, the CodeMirror editor, and persistence
-// through the daemon across surface flips and across a resize. The pure half stays units: visual-line text
-// ranges in ui/src/lib/previewLines.test.ts, visual mode and `c` in
+// through the daemon across surface flips, a resize and a reload. The pure half stays units:
+// the save's load order in ui/src/state/autosave.test.ts, visual-line text ranges in
+// ui/src/lib/previewLines.test.ts, visual mode and `c` in
 // ui/src/state/previewCursor.test.ts, slot grouping, span ranges, slot boxes and the
 // click and drag gates in ui/src/lib/previewComments.test.ts, the click and drag reporting
 // in ui/src/components/PlanPreview.test.ts, the mount in
@@ -540,7 +541,19 @@ test("flipping surfaces keeps every anchor and returns an open composer as a scr
   await sourceToggle(page).click();
   await expect(page.locator(PLAN_PREVIEW)).toHaveCount(0);
 
+  // The seeded state already matches, so only a read after a save proves anything. That save
+  // may be Resume's, which stores no scratch: the scratch's return marks the flip's own save,
+  // so the anchors are read last.
   await saved;
+  await expect
+    .poll(async () =>
+      (await daemon.getReview(s.id)).body?.composerScratches?.map((c) => [
+        c.startLine,
+        c.endLine,
+        c.text,
+      ]),
+    )
+    .toEqual([[s.code, s.code, "an unsent code note"]]);
   await expect
     .poll(async () =>
       (await daemon.getReview(s.id)).body?.annotations?.map((a) =>
@@ -553,15 +566,6 @@ test("flipping surfaces keeps every anchor and returns an open composer as a scr
       ["ann-3", s.far, s.far],
       ["ann-4", s.far + 2, s.far + 2],
     ]);
-  await expect
-    .poll(async () =>
-      (await daemon.getReview(s.id)).body?.composerScratches?.map((c) => [
-        c.startLine,
-        c.endLine,
-        c.text,
-      ]),
-    )
-    .toEqual([[s.code, s.code, "an unsent code note"]]);
 });
 
 test("a reload keeps the comments saved beside an unsent draft", async ({ daemon, page }) => {

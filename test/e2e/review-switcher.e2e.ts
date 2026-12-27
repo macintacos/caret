@@ -6,7 +6,9 @@
 // docs/agents/browser-testing.md). Two distinct plans are seeded (distinct
 // sessions → two pending reviews) so a switch is observable in the trigger. The
 // markdown-title row assertions are e2e for the same reason, and the ellipsis needs
-// real layout; the rendering itself is unit-tested in ui/src/lib/title.test.ts.
+// real layout; the rendering itself is unit-tested in ui/src/lib/title.test.ts. That a
+// switch saves neither review's comments onto the other rests on the order the mounted
+// app's effects run in; the guard itself is unit-tested in ui/src/state/autosave.test.ts.
 
 import { reviewSwitcher } from "@test/e2e/support/chrome.ts";
 import { seedTwoPlansAndOpen } from "@test/e2e/support/decision.ts";
@@ -34,6 +36,36 @@ test("switches the active plan through the dropdown, both ways", async ({ daemon
   await trigger.click();
   await page.getByRole("menuitem", { name: "Plan Beta" }).click();
   await expect(trigger.locator(".title")).toHaveText("Plan Beta");
+});
+
+test("switching reviews leaves each one its own comments and unsent draft", async ({
+  daemon,
+  page,
+}) => {
+  const seedCommented = async (name: string) => {
+    const id = await daemon.seed({ plan: titledPlan(`Plan ${name}`), cwd: `/tmp/proj-${name}` });
+    const draft = {
+      annotations: [{ id: `ann-${name}`, startLine: 3, endLine: 3, comment: `note on ${name}` }],
+      composerScratches: [{ startLine: 7, endLine: 7, text: `unsent on ${name}` }],
+    };
+    await daemon.putDraft(id, draft);
+    return { id, name, draft };
+  };
+  const alpha = await seedCommented("Alpha");
+  const beta = await seedCommented("Beta");
+  await page.goto("/");
+  await planSurface(page);
+
+  // A wrong save goes out as the switch happens, before the next review's comment shows.
+  for (const { name } of [alpha, beta, alpha]) {
+    await reviewSwitcher(page).click();
+    await page.getByRole("menuitem", { name: `Plan ${name}` }).click();
+    await expect(page.locator(`[data-annotation-card="ann-${name}"]`)).toBeVisible();
+  }
+
+  for (const { id, draft } of [alpha, beta]) {
+    expect((await daemon.getReview(id)).body).toMatchObject(draft);
+  }
 });
 
 test("Escape closes the switcher menu, leaving the active plan unchanged", async ({
