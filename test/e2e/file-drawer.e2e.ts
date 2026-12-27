@@ -1019,16 +1019,26 @@ test("the first file the plan cites in each language is read ahead of any open",
   }
 });
 
-/** Seed `plan` (which cites `src/cache.ts`) at `cwd` with the outline hidden, open the
- * drawer docked right at `WIDE`, then switch the plan to the preview. */
+/** Seed `plan` (which cites `src/cache.ts`) at `cwd` with the outline hidden and a comment
+ * on each of `commented`, open the drawer docked right at `WIDE`, then switch the plan to
+ * the preview. */
 async function openPreviewDrawer(
   daemon: Daemon,
   page: Page,
   cwd: string,
   plan: string,
+  commented: readonly number[] = [],
 ): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("caret.planOutline", "hidden"));
-  await daemon.seed({ cwd, plan });
+  const id = await daemon.seed({ cwd, plan });
+  await daemon.putDraft(id, {
+    annotations: commented.map((line) => ({
+      id: `ann-${line}`,
+      startLine: line,
+      endLine: line,
+      comment: `note on ${line}`,
+    })),
+  });
   await page.setViewportSize(WIDE);
   await page.goto("/");
   await waitPastSafeModeGrace(page);
@@ -1088,6 +1098,63 @@ test("dragging the drawer edge rewraps the preview during the drag", async ({ da
       .poll(async () => Math.abs((await readingOffset(page)) - offset))
       .toBeLessThanOrEqual(2);
     await page.mouse.up();
+  } finally {
+    await proj.cleanup();
+  }
+});
+
+/** From here on, count the text ranges the page creates and how often it measures one. */
+function countRanges(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const counts = { created: 0, measured: 0 };
+    Object.assign(window, { __ranges: counts });
+    const { createRange } = Document.prototype;
+    const { getClientRects } = Range.prototype;
+    Document.prototype.createRange = function () {
+      counts.created++;
+      return createRange.call(this);
+    };
+    Range.prototype.getClientRects = function () {
+      counts.measured++;
+      return getClientRects.call(this);
+    };
+  });
+}
+
+// Every live Range slows each later DOM change, so a drag that leaves one behind per line
+// read stutters. Counted, not timed: the ratio is about 0.08 with the reused range and 1.08
+// without, at any CPU speed, while the times of the two overlap on a loaded host.
+test("a drag over a commented preview reuses its range from one line read to the next", async ({
+  daemon,
+  page,
+}) => {
+  const proj = await makeProject({ "src/cache.ts": CACHE_TS });
+  try {
+    const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}. ${ROWS_PROSE}`);
+    const plan = ["# Refs", "Edit `src/cache.ts` to fix it.", ...paragraphs].join("\n\n");
+    const commented = Array.from({ length: 20 }, (_, i) => 5 + i * 5);
+    await openPreviewDrawer(daemon, page, proj.dir, plan, commented);
+    await expect(page.locator("[data-annotation-card]")).toHaveCount(20);
+
+    const box = await page.getByRole("separator", { name: "Resize file preview" }).boundingBox();
+    if (!box) throw new Error("the handle did not render");
+    const y = box.y + box.height / 2;
+    await countRanges(page);
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 200, y, { steps: 8 });
+    await page.mouse.up();
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const { created, measured } = (
+            window as unknown as { __ranges: { created: number; measured: number } }
+          ).__ranges;
+          return created / measured;
+        }),
+      )
+      .toBeLessThan(0.5);
   } finally {
     await proj.cleanup();
   }
