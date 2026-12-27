@@ -92,20 +92,20 @@ describe("@media literals ↔ their TS constants", () => {
         `(min-width: ${px}px)`,
       ]),
     );
-    const widths = conditions.flatMap(({ file, condition }) =>
+    const widthConditions = conditions.flatMap(({ file, condition }) =>
       [...condition.matchAll(/\([^()]*width[^()]*\)/g)].map((m) => ({ file, width: m[0] })),
     );
 
-    expect(widths).not.toBeEmpty();
-    expect(widths.filter(({ width }) => !allowed.has(width))).toEqual([]);
+    expect(widthConditions).not.toBeEmpty();
+    expect(widthConditions.filter(({ width }) => !allowed.has(width))).toEqual([]);
   });
 
   test("every hover-and-pointer touch condition is TOUCH_QUERY", () => {
-    const touch = conditions.filter(
+    const touchConditions = conditions.filter(
       ({ condition }) => /hover:\s*none/.test(condition) && /pointer:\s*coarse/.test(condition),
     );
 
-    expect(touch).not.toBeEmpty();
-    expect(touch.filter(({ condition }) => condition !== TOUCH_QUERY)).toEqual([]);
+    expect(touchConditions).not.toBeEmpty();
+    expect(touchConditions.filter(({ condition }) => condition !== TOUCH_QUERY)).toEqual([]);
   });
 });

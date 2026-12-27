@@ -31,7 +31,7 @@ import {
 // over anything wider, so a control past this edge is out of reach.
 const DUO_OUTER = { width: 382, height: 580 };
 
-const SWEEP = [
+const SWEEP_WIDTHS = [
   NARROW_WIDTH_PX,
   TIGHT_WIDTH_PX,
   PHONE_WIDTH_PX,
@@ -55,7 +55,7 @@ test("no surface overflows the viewport horizontally across the breakpoint sweep
   // cannot blow the floor either. expect.poll absorbs the
   // matchMedia-driven reflow after each resize; the 1px slack covers sub-pixel
   // rounding of scrollWidth, well under any real regression.
-  for (const width of SWEEP) {
+  for (const width of SWEEP_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), {
@@ -179,7 +179,7 @@ test("the find row and the compare controls fit the plan header across the sweep
 
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  for (const width of SWEEP) {
+  for (const width of SWEEP_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await findRowFits(page, `at ${width}px`);
     await expect
@@ -313,9 +313,9 @@ test("a seeded comment card fits within the plan column at a narrow width", asyn
   await expect
     .poll(() =>
       discard.evaluate(
-        (key, plan) =>
+        (key, planSelector) =>
           key.getBoundingClientRect().right -
-          document.querySelector(plan)!.getBoundingClientRect().right,
+          document.querySelector(planSelector)!.getBoundingClientRect().right,
         PLAN_SURFACE,
       ),
     )
@@ -349,7 +349,7 @@ test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: DUO_OUTER });
 
   // Every control on screen, or in the open dialog, that the window cuts off, by name.
-  const cutOff = (page: Page) =>
+  const cutOffControls = (page: Page) =>
     page.evaluate(() => {
       const root = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document;
       // On a phone, innerWidth grows with a page that overflows; clientWidth doesn't.
@@ -387,12 +387,12 @@ test.describe("on a phone", () => {
     const source = sourceToggle(page);
     await expect(source).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
-    await expect.poll(() => cutOff(page)).toEqual([]);
+    await expect.poll(() => cutOffControls(page)).toEqual([]);
 
     await source.tap();
     await expect(source).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
-    await expect.poll(() => cutOff(page)).toEqual([]);
+    await expect.poll(() => cutOffControls(page)).toEqual([]);
   });
 
   // A touch browser keeps :hover on whatever was tapped last.
@@ -457,8 +457,8 @@ test.describe("on a phone", () => {
     await expect
       .poll(() =>
         box.evaluate((el) => {
-          const size = (of: Element) => Number.parseFloat(getComputedStyle(of).fontSize);
-          return size(el) - size(el.parentElement!);
+          const fontSizeOf = (of: Element) => Number.parseFloat(getComputedStyle(of).fontSize);
+          return fontSizeOf(el) - fontSizeOf(el.parentElement!);
         }),
       )
       .toBe(0);
@@ -472,7 +472,7 @@ test.describe("on a phone", () => {
     const dialog = page.getByRole("dialog", { name: "Approve this plan?" });
     await expect(dialog.getByRole("button", { name: "Approve with comments" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
-    await expect.poll(() => cutOff(page)).toEqual([]);
+    await expect.poll(() => cutOffControls(page)).toEqual([]);
     // A focused field would raise the keyboard over the keys.
     await expect(dialog).toBeFocused();
   });
