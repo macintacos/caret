@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Glob } from "bun";
 
 import { readAppCss } from "$lib/appCss.ts";
 import {
@@ -8,6 +11,7 @@ import {
   REFERENCE_WIDTH_PX,
   TIGHT_WIDTH_PX,
 } from "$lib/layout.ts";
+import { TOUCH_QUERY } from "$lib/touch.ts";
 
 // playwright.config.ts derives its e2e viewport width from REFERENCE_WIDTH_PX
 // (with headroom) so the e2e layout tracks the reference width instead of being
@@ -60,5 +64,48 @@ describe("width foundation tokens ↔ app.css", () => {
     const shellBlock = appCss.match(/\.shell\s*\{[^}]*\}/);
     expect(shellBlock).not.toBeNull();
     expect(shellBlock![0]).toMatch(/min-width:\s*var\(--w-min\)/);
+  });
+});
+
+const UI_SRC = new URL("../", import.meta.url).pathname;
+
+/** Every `@media` condition in the stylesheets and components, with its file. */
+function mediaConditions(): { file: string; condition: string }[] {
+  return [...new Glob("**/*.{svelte,css}").scanSync(UI_SRC)].flatMap((file) =>
+    // Excluding * and / keeps a comment that mentions @media from matching.
+    [...readFileSync(join(UI_SRC, file), "utf8").matchAll(/@media\s+([^{}*/]+)\{/g)].map((m) => ({
+      file,
+      condition: m[1]!.trim(),
+    })),
+  );
+}
+
+describe("@media literals ↔ their TS constants", () => {
+  const conditions = mediaConditions();
+
+  test("every width condition sits on a named threshold", () => {
+    const thresholds = [MIN_APP_WIDTH_PX, PHONE_WIDTH_PX, TIGHT_WIDTH_PX, NARROW_WIDTH_PX];
+    const allowed = new Set(
+      thresholds.flatMap((px) => [
+        `(max-width: ${px}px)`,
+        `(max-width: ${px - 1}px)`,
+        `(min-width: ${px}px)`,
+      ]),
+    );
+    const widths = conditions.flatMap(({ file, condition }) =>
+      [...condition.matchAll(/\([^()]*width[^()]*\)/g)].map((m) => ({ file, width: m[0] })),
+    );
+
+    expect(widths).not.toBeEmpty();
+    expect(widths.filter(({ width }) => !allowed.has(width))).toEqual([]);
+  });
+
+  test("every hover-and-pointer touch condition is TOUCH_QUERY", () => {
+    const touch = conditions.filter(
+      ({ condition }) => /hover:\s*none/.test(condition) && /pointer:\s*coarse/.test(condition),
+    );
+
+    expect(touch).not.toBeEmpty();
+    expect(touch.filter(({ condition }) => condition !== TOUCH_QUERY)).toEqual([]);
   });
 });

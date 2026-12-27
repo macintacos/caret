@@ -220,9 +220,16 @@
     opacity: 1;
     transform: none;
   }
-  .cwd:is(:hover, :focus-visible) {
+  .cwd:focus-visible {
     background-color: var(--ink-wash);
     color: var(--ink);
+  }
+  /* iOS keeps :hover on whatever was tapped last. */
+  @media (hover: hover) {
+    .cwd:hover {
+      background-color: var(--ink-wash);
+      color: var(--ink);
+    }
   }
   .cwd:active {
     background-color: var(--ink-wash);
@@ -231,8 +238,8 @@
       inset 0 1px var(--press-blur) var(--press-shade);
   }
 
-  /* A phone's bar holds the path and the review's status. The build tag goes, as Settings
-     names the build, and so does the shortcuts key, as a phone has no keyboard. */
+  /* A phone's bar has room for the path and the review's status alone, so the build tag,
+     which Settings also names, and the shortcuts key go. */
   @media (max-width: 479px) {
     .status-bar {
       grid-template-columns: minmax(0, 1fr) max-content;

@@ -142,17 +142,24 @@
     border-radius: var(--radius);
     position: relative;
   }
-  /* The bar's height to press, round a line of text. */
+  /* Makes the whole height of the bar pressable, not just the line of text. */
   .comments-toggle::after {
     content: "";
     position: absolute;
     inset: -0.65rem 0;
   }
-  .comments-toggle:is(:hover, :focus-visible) .label,
-  .comments-toggle[aria-expanded="true"] .label {
+  .comments-toggle:is(:focus-visible, [aria-expanded="true"]) .label {
     color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  /* iOS keeps :hover on whatever was tapped last. */
+  @media (hover: hover) {
+    .comments-toggle:hover .label {
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
   }
   /* Lifts the C off .kbd-sm's 0.68em so it meets the shift icon at closer to one
      scale. :global because it rides the Kbd root, which carries no scope hash. */

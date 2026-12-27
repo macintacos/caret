@@ -1210,7 +1210,8 @@ const CARET_OVERRIDES = `
   }
 
   /* The library sizes a comment outside a card to the content column, which leaves out the
-     seam the column pads its start with, so the comment ran past the pane by that much. */
+     seam the column pads its start with, so without this a comment runs past the pane by that
+     much. */
   [data-overflow="scroll"] [data-content] > [data-line-annotation] > [data-annotation-content] {
     width: calc(
       var(--diffs-column-content-width, 100%) - var(--caret-seam) - var(--caret-card-inset)

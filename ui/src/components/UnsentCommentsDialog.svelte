@@ -92,7 +92,7 @@
   // Without a notes field the primary path is Enter-confirmable (EXC-761): focus the
   // confirm action on open so a bare Enter activates it, rather than letting bits-ui
   // land focus on Cancel. With one, the note is what the reviewer came to type, so the
-  // editor takes the on-open focus instead and ⌘↵ confirms (EXC-1212).
+  // editor takes the on-open focus instead, except on touch, and ⌘↵ confirms (EXC-1212).
   let confirmEl = $state<HTMLElement | null>(null);
 
   // ⌘↵/Ctrl+Enter confirms from the focused confirm button (the no-notes variant's

@@ -812,21 +812,24 @@ phone, Safari leaves the page 382×580.
 - A dialog's keys fill its footer. Three keys stack, with the primary on top.
 - In Request changes, a comment's keys sit under its text.
 
-On a touch device of any size, a new control follows three rules:
+On a touch device of any size, a new control follows these rules:
 
-- Set a text field's type to at least 16px. iOS zooms the page into a smaller one, and the
-  zoomed page runs off the screen.
-- Give it at least 24px to press each way. A smaller control, such as a comment's Edit,
-  keeps its drawn size and takes the room from an invisible `::after`.
-- Hide its key hints.
+- **Text fields:** type is at least 16px. iOS zooms the page into a field with smaller
+  type, and the zoomed page runs off the screen. `base.css` sets this for an `input` or a
+  CodeMirror field, so only a new kind of field needs its own rule.
+- **Press area:** give it at least 24px to press each way. A smaller control, such as a
+  comment's Edit, keeps its drawn size and takes the room from an invisible `::after`.
+- **Key hints:** they are hidden. `atoms.css` hides an `aria-hidden` kbd, and an
+  `aria-hidden` wrapper directly around one.
+- **Hover look:** put it inside `@media (hover: hover)`, because iOS keeps `:hover` on
+  whatever was tapped last.
 
-On a touch device, the preview's left padding matches its right, because a tap on a line
-adds a comment. With a mouse, the left side is wider, because the "+" that adds a comment
-shows there on hover.
+On a phone, the preview's left padding matches its right, because a tap on a line adds a
+comment. With a mouse, the left side is wider, because the "+" that adds a comment shows
+there on hover.
 
 On a touch device, a dialog takes focus itself rather than giving it to its text field,
-because focusing the field would open the on-screen keyboard over the dialog's keys. A key
-shows no hover face there, because iOS keeps `:hover` on whatever was tapped last.
+because focusing the field would open the on-screen keyboard over the dialog's keys.
 
 The page's background is `--body`, the colour of the bars, because Safari shows that
 background behind Safari's own buttons.

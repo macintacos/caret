@@ -1,11 +1,12 @@
 <script lang="ts">
-  // EXC-561: an always-visible build badge in the bottom status bar, so the running
-  // build is unambiguous. `version`, `commit` and `isDev` all come from the single
-  // /api/health probe App.svelte already runs. The hash is "always there" in practice
-  // — baked into a release binary via --define, git HEAD in dev — but it degrades to
-  // "v{version}" rather than render a garbled "v0.0.4-nknown" when it is absent or the
-  // "unknown" sentinel. Distinct from the TopBar VersionLabel (the per-plan revision
-  // pill ^v2); this is the app build. Mirrors DevBadge.svelte's self-gating shape.
+  // EXC-561: the build badge in the bottom status bar, so the running build is
+  // unambiguous. StatusBar hides it on a phone. `version`, `commit` and `isDev` all
+  // come from the single /api/health probe App.svelte already runs. The hash is "always
+  // there" in practice — baked into a release binary via --define, git HEAD in dev —
+  // but it degrades to "v{version}" rather than render a garbled "v0.0.4-nknown" when
+  // it is absent or the "unknown" sentinel. Distinct from the TopBar VersionLabel (the
+  // per-plan revision pill ^v2); this is the app build. Mirrors DevBadge.svelte's
+  // self-gating shape.
   //
   // It stays a real <button> — click-to-copy needs button semantics, which the shadcn
   // Badge (span/anchor only) can't give (EXC-763).

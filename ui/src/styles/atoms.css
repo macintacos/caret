@@ -140,18 +140,18 @@
 /* Keyboard focus is the hover, with no ring. A tray that is itself the button (the
    scratch marker) hovers and presses the key it holds, wherever in the row the pointer
    is, and the keyboard cursor's stop (the scratch marker's [data-cursor]) shows its key's
-   hover face. */
-:where(.cap, button.float-chip, [data-slot="toggle-group-item"]):not(:disabled):is(:hover, :focus-visible, [aria-expanded="true"]),
-button.tray:is(:hover, :focus-visible, [data-cursor]) > .cap {
+   hover face. A key's :hover stands behind (hover: hover), because iOS keeps it on whatever
+   was tapped last. */
+:where(.cap, button.float-chip, [data-slot="toggle-group-item"]):not(:disabled):is(:focus-visible, [aria-expanded="true"]),
+button.tray:is(:focus-visible, [data-cursor]) > .cap {
   --cap-now: var(--cap-face-hover);
   color: var(--cap-label-hover);
 }
-/* iOS keeps :hover on whatever was tapped last, so a key just turned off would still look
-   on. */
-@media (hover: none) {
-  :where(.cap, button.float-chip, [data-slot="toggle-group-item"]):hover:not(:focus-visible, [aria-expanded="true"]) {
-    --cap-now: var(--cap-face);
-    color: var(--cap-label);
+@media (hover: hover) {
+  :where(.cap, button.float-chip, [data-slot="toggle-group-item"]):not(:disabled):hover,
+  button.tray:hover > .cap {
+    --cap-now: var(--cap-face-hover);
+    color: var(--cap-label-hover);
   }
 }
 /* The press: the key travels down --key-sink below its place, its side and shadow
@@ -181,9 +181,15 @@ button.tray:is(:active, [data-key-pressed]) > .cap {
 /* A latched toggle still answers hover, staying down on the hover face, and shows a small
    amber light in its corner, so a latch reads apart from a press. A chosen segment shows
    no light: one key in its group is always down, and being down is the signal. */
-:where(.cap, button.float-chip):not(:disabled)[aria-pressed="true"]:is(:hover, :focus-visible):not(:active, [data-key-pressed]),
-:where([data-slot="toggle-group-item"])[data-state="on"]:not(:disabled):is(:hover, :focus-visible):not(:active) {
+:where(.cap, button.float-chip):not(:disabled)[aria-pressed="true"]:focus-visible:not(:active, [data-key-pressed]),
+:where([data-slot="toggle-group-item"])[data-state="on"]:not(:disabled):focus-visible:not(:active) {
   --cap-now: var(--cap-face-hover);
+}
+@media (hover: hover) {
+  :where(.cap, button.float-chip):not(:disabled)[aria-pressed="true"]:hover:not(:active, [data-key-pressed]),
+  :where([data-slot="toggle-group-item"])[data-state="on"]:not(:disabled):hover:not(:active) {
+    --cap-now: var(--cap-face-hover);
+  }
 }
 :where(.cap, button.float-chip):not(:disabled)[aria-pressed="true"]::after {
   content: "";
@@ -234,7 +240,7 @@ button.tray:is(:active, [data-key-pressed]) > .cap {
   --cap-label: var(--accent-ink);
   --cap-label-hover: var(--accent-ink);
 }
-.cap-danger-hover:not(:disabled):is(:hover, :focus-visible, :active, [data-key-pressed]) {
+.cap-danger-hover:not(:disabled):is(:focus-visible, :active, [data-key-pressed]) {
   --cap-face-hover: var(--danger-face);
   --cap-face-down: var(--danger-face);
   --cap-face-press: var(--danger-face-press);
@@ -242,10 +248,21 @@ button.tray:is(:active, [data-key-pressed]) > .cap {
 }
 .cap-accent,
 .cap-danger,
-.cap-danger-hover:not(:disabled):is(:hover, :focus-visible, :active, [data-key-pressed]) {
+.cap-danger-hover:not(:disabled):is(:focus-visible, :active, [data-key-pressed]) {
   --cap-lift: var(--tinted-lift);
   --cap-foot: var(--tinted-foot);
   --cap-side-mix: var(--tinted-side);
+}
+@media (hover: hover) {
+  .cap-danger-hover:not(:disabled):hover {
+    --cap-face-hover: var(--danger-face);
+    --cap-face-down: var(--danger-face);
+    --cap-face-press: var(--danger-face-press);
+    --cap-label-hover: var(--accent-ink);
+    --cap-lift: var(--tinted-lift);
+    --cap-foot: var(--tinted-foot);
+    --cap-side-mix: var(--tinted-side);
+  }
 }
 
 /* A tray holding a submit runs a step under the Button's default size: at full size
@@ -847,6 +864,7 @@ button.tray:is(:active, [data-key-pressed]) > .cap {
   position: absolute;
   inset: -7px;
 }
+/* A fingertip wants nearer 44px than 24px. */
 @media (pointer: coarse) {
   .ref-icon-btn::after {
     inset: -15px;

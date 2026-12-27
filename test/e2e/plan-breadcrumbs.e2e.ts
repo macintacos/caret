@@ -39,6 +39,7 @@ import {
 } from "@test/e2e/support/fixtures.ts";
 import { clickBelowPanel, holdAndSettle, isWithinBox } from "@test/e2e/support/plan-nav.ts";
 import { jumpToHeading, PLAN_SURFACE, parkedScrollTop } from "@test/e2e/support/source-view.ts";
+import { PHONE_WIDTH_PX } from "@ui/src/lib/layout.ts";
 
 // Each section must be taller than the viewport, so scrolling to a later one
 // genuinely changes which heading is being read rather than leaving the whole plan
@@ -886,16 +887,15 @@ test("the trail elides once the row cannot hold it, and the marker opens what it
   await arriveAt(page, daemon, DEEP_PLAN, "Echo");
   await expect(page.locator(SHOWN)).toHaveCount(5);
 
-  // MIN_APP_WIDTH_PX — the supported floor (ui/src/lib/layout.ts), where the row
-  // genuinely cannot hold five levels.
-  await page.setViewportSize({ width: 480, height: 900 });
+  // At this width the row genuinely cannot hold five levels.
+  await page.setViewportSize({ width: PHONE_WIDTH_PX, height: 900 });
   await expect(page.locator(MARKER)).toBeVisible();
   const shown = await page.locator(SHOWN).allTextContents();
   expect(shown.length).toBeLessThan(5);
   // Whatever is given up, the outermost level and where the reader is both stay.
   expect(shown[0]).toBe("Alpha");
   expect(shown.at(-1)).toBe("Echo");
-  // And the trail elides rather than pushing the app past its floor.
+  // And the trail elides rather than pushing the page past the window.
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,

@@ -135,8 +135,8 @@ All in `ui/src/styles/tokens.css`:
 - **Window widths:** in `ui/src/styles/layout.css`. `--w-min` is the narrowest window the
   page supports, and the layout changes at `--w-phone`, `--w-tight` and `--w-narrow`. A
   media query can't read a token, so it repeats the number. `ui/src/lib/layout.test.ts`
-  fails when a token differs from `ui/src/lib/layout.ts`, but it doesn't check the media
-  queries.
+  fails when a token differs from `ui/src/lib/layout.ts`, or when a media query uses a
+  width that isn't one of these.
 
 ## Terminal
 

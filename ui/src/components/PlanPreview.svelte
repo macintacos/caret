@@ -270,18 +270,19 @@
      right edge, as a source row does. */
   .plan-preview {
     --column: calc(800em / 15);
+    --lane: calc(2ch + 25em / 15);
+    --start: var(--lane);
     padding-block: 0.5rem;
-    padding-inline: calc(2ch + 25em / 15) max(0.8em, 100% - var(--column) + 0.8em);
+    padding-inline: var(--start)
+      max(0.8em, 100% - var(--column) + 0.8em + var(--lane) - var(--start));
     font-size: calc(var(--text-base) * var(--preview-scale));
     overflow-wrap: break-word;
   }
-  /* The start padding is the lane the "+" shows in, and a touch device shows none, so both
-     sides match there. The column gives up the same room, so its lines wrap as they do with
-     the lane. */
+  /* The start padding is the lane the "+" shows in, and a touch device shows none, so on a
+     phone both sides match; a wider plan's extra room still goes to the end. */
   @media (hover: none) and (pointer: coarse) {
     .plan-preview {
-      --column: calc(800em / 15 - (2ch + 25em / 15 - 0.8em));
-      padding-inline-start: 0.8em;
+      --start: 0.8em;
     }
   }
   /* A comment slot's room in the text (previewComments.ts's gaps): a row of its own, in a

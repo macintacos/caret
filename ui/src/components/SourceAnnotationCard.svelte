@@ -374,7 +374,8 @@
     padding: 0.2rem 0.45rem;
     font-size: var(--text-xs);
   }
-  /* The keys are lower than a target may be, so each takes the head's padding too. */
+  /* The keys are under the 24px a target needs, so the press area takes in the head's
+     padding. */
   :global(:is(button.edit, button.danger)::after) {
     content: "";
     position: absolute;

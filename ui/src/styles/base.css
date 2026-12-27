@@ -13,6 +13,7 @@ body {
 
 body {
   font-family: var(--font-sans);
+  /* Safari shows this behind its own buttons, so it matches the bars. */
   background: var(--body);
   color: var(--ink);
   font-size: 15px;
@@ -414,7 +415,7 @@ button {
 /* iOS zooms the page into a focused field whose text is under 16px, which pushes caret's
    right side off the screen. !important because every field sets a size of its own. */
 @media (hover: none) and (pointer: coarse) {
-  :is(input, .cm-scroller) {
+  :is(input:not([type="checkbox"]), .cm-scroller) {
     font-size: max(16px, 1rem) !important;
   }
 }
