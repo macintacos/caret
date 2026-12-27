@@ -395,7 +395,7 @@ test.describe("on a phone", () => {
     await expect.poll(() => cutOffControls(page)).toEqual([]);
   });
 
-  // A touch browser keeps :hover on whatever was tapped last.
+  // iOS holds :hover on whatever was tapped last; hover() stands in for that here.
   test("a key tapped on looks as it does at rest", async ({ daemon, page }) => {
     await openWithAComment(daemon, page);
     const source = sourceToggle(page);
@@ -407,7 +407,8 @@ test.describe("on a phone", () => {
     await expect(source).toHaveAttribute("aria-pressed", "false");
     await source.tap();
     await expect(source).toHaveAttribute("aria-pressed", "true");
-    expect(await source.evaluate((el) => el.matches(":hover"))).toBe(true);
+    await source.hover();
+    await expect.poll(() => source.evaluate((el) => el.matches(":hover"))).toBe(true);
     await expect.poll(face).toBe(resting);
   });
 
