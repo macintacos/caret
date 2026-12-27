@@ -1023,22 +1023,26 @@ test("the first file the plan cites in each language is read ahead of any open",
 });
 
 /** Seed `plan` (which cites `src/cache.ts`) at `cwd` with the outline hidden and a comment
- * on each line that starts with one of `commented`, open the drawer docked right at `WIDE`,
+ * on each line that starts with one of `commentedPrefixes`, open the drawer docked right at `WIDE`,
  * then switch the plan to the preview. */
 async function openPreviewDrawer(
   daemon: Daemon,
   page: Page,
-  { cwd, plan, commented = [] }: { cwd: string; plan: string; commented?: readonly string[] },
+  {
+    cwd,
+    plan,
+    commentedPrefixes = [],
+  }: { cwd: string; plan: string; commentedPrefixes?: readonly string[] },
 ): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("caret.planOutline", "hidden"));
   const id = await daemon.seed({ cwd, plan });
 
-  if (commented.length > 0) {
+  if (commentedPrefixes.length > 0) {
     // The daemon reflows the plan on ingest, so the lines come from the stored text.
     const lines = ((await daemon.getReview(id)).body?.currentPlan ?? "").split("\n");
     await daemon.putDraft(id, {
-      annotations: commented.map((start) => {
-        const line = lines.findIndex((l) => l.startsWith(start)) + 1;
+      annotations: commentedPrefixes.map((prefix) => {
+        const line = lines.findIndex((l) => l.startsWith(prefix)) + 1;
         return { id: `ann-${line}`, startLine: line, endLine: line, comment: `note on ${line}` };
       }),
     });
@@ -1146,19 +1150,19 @@ test("a drag over a commented preview reuses its range from one line read to the
   try {
     const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}. ${ROWS_PROSE}`);
     const plan = ["# Refs", "Edit `src/cache.ts` to fix it.", ...paragraphs].join("\n\n");
-    const commented = Array.from({ length: 20 }, (_, i) => `Paragraph ${i + 1}. `);
-    await openPreviewDrawer(daemon, page, { cwd: proj.dir, plan, commented });
+    const commentedPrefixes = Array.from({ length: 20 }, (_, i) => `Paragraph ${i + 1}. `);
+    await openPreviewDrawer(daemon, page, { cwd: proj.dir, plan, commentedPrefixes });
     await expect(page.locator("[data-annotation-card]")).toHaveCount(20);
 
-    const ranges = await countRanges(page);
+    const rangeCounts = await countRanges(page);
 
     await dragHandle(page, -200);
     await page.mouse.up();
 
     // A slow host can merge the whole drag into one rewrap, which alone measures about 2,800.
-    await expect.poll(() => ranges.evaluate((r) => r.measured)).toBeGreaterThan(1000);
+    await expect.poll(() => rangeCounts.evaluate((r) => r.measured)).toBeGreaterThan(1000);
     await expect
-      .poll(() => ranges.evaluate(({ created, measured }) => created / measured))
+      .poll(() => rangeCounts.evaluate(({ created, measured }) => created / measured))
       .toBeLessThan(0.5);
   } finally {
     await proj.cleanup();
