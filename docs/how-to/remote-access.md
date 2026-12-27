@@ -75,6 +75,9 @@ caret login-link
 Open the link once on each device. It sets a cookie that keeps the device logged in. The
 link is a secret: anyone holding it can log in.
 
+On most phones, **Approve**, **Request changes** and **Reject** are in the `…` menu at the
+top right.
+
 `caret login-link` reads `config.toml` and the token file, not the running background
 service, so its link works only once the background service has restarted.
 

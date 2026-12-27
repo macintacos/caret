@@ -68,8 +68,8 @@
         {/if}
       </button>
       {#if showCovered}
-        <Separator orientation="vertical" style="height: 0.9em; min-height: 0" />
-        <span class="stat">
+        <Separator class="covered-rule" orientation="vertical" style="height: 0.9em; min-height: 0" />
+        <span class="stat covered-stat">
           <span class="num covered">{coveredLines}</span>
           <span class="label">{coveredLines === 1 ? "line" : "lines"}</span>
         </span>
@@ -140,12 +140,26 @@
     color: inherit;
     cursor: pointer;
     border-radius: var(--radius);
+    position: relative;
   }
-  .comments-toggle:is(:hover, :focus-visible) .label,
-  .comments-toggle[aria-expanded="true"] .label {
+  /* Makes the whole height of the bar pressable, not just the line of text. */
+  .comments-toggle::after {
+    content: "";
+    position: absolute;
+    inset: -0.65rem 0;
+  }
+  .comments-toggle:is(:focus-visible, [aria-expanded="true"]) .label {
     color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  /* iOS keeps :hover on whatever was tapped last. */
+  @media (hover: hover) {
+    .comments-toggle:hover .label {
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
   }
   /* Lifts the C off .kbd-sm's 0.68em so it meets the shift icon at closer to one
      scale. :global because it rides the Kbd root, which carries no scope hash. */
@@ -170,6 +184,13 @@
   }
   .label {
     color: var(--ink-soft);
+  }
+  /* A phone's bar gives the lines tally's room to the path beside it. */
+  @media (max-width: 479px) {
+    .status-strip > :global(.covered-rule),
+    .covered-stat {
+      display: none;
+    }
   }
   /* :global because the Badge is a child component and its class carries no scope
      hash. Tightens the shadcn default down to the dense strip's scale. */

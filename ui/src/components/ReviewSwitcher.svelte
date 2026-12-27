@@ -139,6 +139,12 @@
       max-width: 40vw;
     }
   }
+  /* A phone's bar holds little beside the name, so the name takes what the bar has. */
+  @media (max-width: 479px) {
+    .title {
+      max-width: none;
+    }
+  }
   .chev {
     display: inline-flex;
     color: var(--ink-faint);

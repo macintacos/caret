@@ -369,9 +369,17 @@
      it cannot break the day it grows a menu. */
   :global(button.edit),
   :global(button.danger) {
+    position: relative;
     height: auto;
     padding: 0.2rem 0.45rem;
     font-size: var(--text-xs);
+  }
+  /* The keys are under the 24px a target needs, so the press area takes in the head's
+     padding. */
+  :global(:is(button.edit, button.danger)::after) {
+    content: "";
+    position: absolute;
+    inset: -0.4rem 0;
   }
   /* The one destructive action: quiet until hovered, then danger red, so the
      consequence reads before the click. */

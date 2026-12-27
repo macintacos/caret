@@ -1209,6 +1209,15 @@ const CARET_OVERRIDES = `
     inset-inline-start: 0;
   }
 
+  /* The library sizes a comment outside a card to the content column, which leaves out the
+     seam the column pads its start with, so without this a comment runs past the pane by that
+     much. */
+  [data-overflow="scroll"] [data-content] > [data-line-annotation] > [data-annotation-content] {
+    width: calc(
+      var(--diffs-column-content-width, 100%) - var(--caret-seam) - var(--caret-card-inset)
+    );
+  }
+
   /* EXC-864: a GFM table renders as a real column-aligned table. This is the one place
      in the epic that RESTRUCTURES the DOM instead of overdrawing in place, because the
      source's pipe columns do not line up with a table's columns — alignment has to come

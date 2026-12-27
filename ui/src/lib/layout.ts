@@ -26,23 +26,27 @@ export const READING_ZONE_SLOP = 1;
 export const CURSOR_SCROLLOFF = 5;
 
 /**
- * Width foundation for the responsive effort (EXC-806, parent EXC-770). Three
+ * Width foundation for the responsive effort (EXC-806, parent EXC-770). Four
  * thresholds, single-sourced here and mirrored as `--w-*` custom properties in
  * `app.css`; `layout.test.ts` pins the two in sync. `@media` conditions cannot
  * read `var()`, so the surface tickets (EXC-807–814) write these px literals in
  * their media queries — this file is the canonical source those literals must
  * match.
  *
- * Values are grounded in a narrow-width screenshot audit, not generic
- * breakpoints:
- * - {@link MIN_APP_WIDTH_PX} (≈ ⅓ of a 1440 display) — the supported minimum.
- *   `.shell` takes it as a `min-width` floor, so below it the window scrolls
- *   horizontally instead of the layout collapsing further.
+ * The tight and narrow values are grounded in a narrow-width screenshot audit,
+ * not generic breakpoints:
+ * - {@link MIN_APP_WIDTH_PX} — the supported minimum, the width WCAG 2.2's Reflow
+ *   asks a page to fit. `.shell` takes it as a `min-width` floor, so below it the
+ *   window scrolls horizontally instead of the layout collapsing further.
+ * - {@link PHONE_WIDTH_PX} — below it the window is a phone's: the bars keep only what
+ *   the review needs. An iPhone Duo's outer screen leaves the page 382px, and Safari
+ *   draws its own buttons over anything wider.
  * - {@link TIGHT_WIDTH_PX} — the ~⅓-screen regime: TopBar controls go icon-only
  *   and the pinned comment navigator unpins into a full-bleed bottom sheet.
  * - {@link NARROW_WIDTH_PX} — the ~½-screen regime: TopBar consolidation,
  *   unified compare diff, and cwd relocation begin at/below this width.
  */
-export const MIN_APP_WIDTH_PX = 480;
+export const MIN_APP_WIDTH_PX = 320;
+export const PHONE_WIDTH_PX = 480;
 export const TIGHT_WIDTH_PX = 640;
 export const NARROW_WIDTH_PX = 960;

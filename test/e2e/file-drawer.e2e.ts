@@ -35,7 +35,12 @@ import {
   scrollPlanToMiddle,
   textInsidePlan,
 } from "@test/e2e/support/source-view.ts";
-import { MIN_APP_WIDTH_PX, NARROW_WIDTH_PX, TIGHT_WIDTH_PX } from "@ui/src/lib/layout.ts";
+import {
+  MIN_APP_WIDTH_PX,
+  NARROW_WIDTH_PX,
+  PHONE_WIDTH_PX,
+  TIGHT_WIDTH_PX,
+} from "@ui/src/lib/layout.ts";
 
 // Comfortably inside the narrow regime rather than a pixel off the breakpoint,
 // so a rounding difference in matchMedia can't decide the docking edge.
@@ -527,6 +532,7 @@ test("no surface overflows the viewport at any breakpoint with the drawer open",
       NARROW_WIDTH_PX,
       NARROW_WIDTH_PX - 160,
       TIGHT_WIDTH_PX,
+      PHONE_WIDTH_PX,
       MIN_APP_WIDTH_PX,
     ]) {
       await page.setViewportSize({ width, height: 900 });

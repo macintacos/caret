@@ -10,7 +10,7 @@
 // breaking the view, and join the `--fresh` reset set.
 
 import { definePxPref } from "$lib/definePref.ts";
-import { MIN_APP_WIDTH_PX } from "$lib/layout.ts";
+import { PHONE_WIDTH_PX } from "$lib/layout.ts";
 
 /** Which edge of the plan surface the drawer docks to. */
 export type DrawerEdge = "right" | "bottom";
@@ -20,10 +20,10 @@ export type DrawerEdge = "right" | "bottom";
 export const MIN_DRAWER_PX = 240;
 export const MIN_PLAN_PX = 320;
 
-/** The pane a drawer docked right leaves: as wide as the narrowest window leaves it, less
- * its two 6px --pane-gap margins (layout.css), so the plan header holds what it holds
- * there. */
-export const MIN_PLAN_WIDTH_PX = MIN_APP_WIDTH_PX - 12;
+/** The pane a drawer docked right leaves: as wide as a window at the phone breakpoint leaves
+ * it, less its two 6px --pane-gap margins (layout.css), so the plan header never needs its
+ * phone layout there. */
+export const MIN_PLAN_WIDTH_PX = PHONE_WIDTH_PX - 12;
 
 /** Opening size with nothing remembered: a share of the docking axis. */
 export const DEFAULT_DRAWER_SHARE = 0.45;

@@ -70,8 +70,9 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
 
   Steps 2 and 3 come sooner while the Split/Unified toggle is shown, because it needs the
   room. Every step is measured on the header's own width, not the window's. A file drawer
-  docked right leaves the pane no narrower than the 468px the narrowest window (480px)
-  leaves it, so the steps hold beside a wide drawer too.
+  docked right leaves the pane at least 468px, as a 480px window does. The steps therefore
+  hold beside a wide drawer too. A phone's narrower pane adds the find-row step in
+  [§ On a phone](#on-a-phone).
 - **Search swaps into the plan header.** Closed, a Search entry sits at the end of the
   crumbs, before the view keys: a magnifier, the word "Search" and, with Shortcut hints
   on, the `/` cap. It lies in a text field's cut rather than standing as a key, so it
@@ -794,6 +795,46 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
   echoes, the root carries `data-key-echo`, which delays the overlay's and the content's
   entrance by `PRESS_HOLD_MS`, so the cap's sink shows before the scrim. Focus and typed
   keys land at once, as they would without the hold.
+
+### On a phone
+
+Below 480px (`--w-phone`), the review page takes its phone layout. It fits down to 320px
+(`--w-min`), and never scrolls sideways. A phone's browser can draw its own buttons over
+anything that runs past the page's edge: on the outer screen of an iPhone Duo, a folding
+phone, Safari leaves the page 382×580.
+
+- The top bar keeps the `^` and drops the word "caret" and the version stamp. The review's
+  title takes that room.
+- The status bar keeps the path, the comment tally, the version and the live light. It
+  drops the build tag, the shortcuts key and the count of lines commented on.
+- The open find row takes the whole plan header, and Versions and Source come back when it
+  closes.
+- A dialog's keys fill its footer. Three keys stack, with the primary on top.
+- In Request changes, a comment's keys sit under its text.
+
+On a touch device of any size, a new control follows these rules:
+
+- **Text fields:** type is at least 16px. iOS zooms the page into a field with smaller
+  type, and the zoomed page runs off the screen. `base.css` sets this for an `input` or a
+  CodeMirror field, so only a new kind of field needs its own rule.
+- **Press area:** give it at least 24px to press each way. A smaller control, such as a
+  comment's Edit, keeps its drawn size and takes the room from an invisible `::after`.
+- **Key hints:** they are hidden. `atoms.css` hides an `aria-hidden` kbd, and an
+  `aria-hidden` wrapper directly around one.
+- **Hover look:** put it inside `@media (hover: hover)`, because iOS keeps `:hover` on
+  whatever was tapped last.
+
+On a phone, the preview's left padding matches its right, because a tap on a line adds a
+comment. With a mouse, the left side is wider, because the "+" that adds a comment shows
+there on hover.
+
+On a touch device, a dialog takes focus itself rather than giving it to its text field,
+because focusing the field would open the on-screen keyboard over the dialog's keys.
+
+The page's background is `--body`, the colour of the bars, because Safari shows that
+background behind Safari's own buttons.
+
+`narrow-regression.e2e.ts` tests the phone layout at 382×580.
 
 ### Sound
 

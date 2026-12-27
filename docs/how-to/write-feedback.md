@@ -155,7 +155,7 @@ not send them. To send one, click **Cancel**, click **Resume** on the draft in t
 then click **Comment**.
 
 In a window under 960px wide, **Reject** and **Request changes** move into the `…` menu
-beside **Approve**. Under 640px, **Approve** joins them.
+beside **Approve**. Under 640px, which includes most phones, **Approve** joins them.
 
 ## Next steps
 

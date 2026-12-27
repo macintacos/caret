@@ -205,7 +205,9 @@ exist today.
   alike. What a click cites follows the current wrap; comments stay source-line spans, so
   a resize changes no feedback or approve payload. macOS's system font respaces its glyphs
   by point size, so a text-size preference, which moves the root font size alone, can
-  still move a word near a line's end; page zoom does not.
+  still move a word near a line's end; page zoom does not. On a touch device the start
+  padding is only 0.8em and the text keeps its widest wrap, so lines still wrap at the
+  same word.
 - **Type scale.** The preview multiplies each `--text-*` step by `--preview-scale`, the
   Appearance setting's base font size (15px by default, `previewFontSizePref.ts`) over
   `--text-base`. `.diff-plan` declares it, so the overlays sized to the preview's rows,
@@ -510,20 +512,21 @@ re-read under a still pointer on a scroll and on each `previewLayoutRev` bump, a
 when it leaves the plan. A full-bleed band (`data-caret-preview-hover`) in the source's
 hover grey covers the row under the pointer, except the keyboard cursor's row, which its
 own band keeps; the hover band hides there rather than unmounting, so it glides off. A "+"
-in the root's left padding opens the composer on what a click on that row cites. A comment
-drag paints one full-bleed band (`data-caret-preview-drag`) in the visual selection's
-wash, from its press row through the pointer's and across the margins and slots between
-them, drawn before the chrome and slots so they sit on it. The "+" rides on the pointer's
-row, and a faded accent bar (`data-caret-preview-drag-bar`), the source gutter's selection
-ticks drawn as one, runs the band's length down the "+" lane. The bands, the cursor's too,
-glide between rows on `--dur-state`, the cursor follow scroll's duration, and land in
-place on an entry, a scroll, a press or release, a layout bump, or a jump of more than two
-rows. `withinLines` counts those rows as visual lines, not pixels, so a heading's margins
-never turn its neighbour into a jump. Once the composer opens, the band and bar hold the
-rows its lines hold while it drafts, as the source view's `selectedRange` holds its lines,
-and the text highlight a focused comment gets gives way to them. `lineComments` stays
-source-only: its drag readout, gutter drag and drag hint chip belong to the source view's
-gutter, and the preview's drag band, bar and "+" are `textComments`' own.
+in the root's left padding opens the composer on what a click on that row cites. A touch
+device shows no "+". A comment drag paints one full-bleed band (`data-caret-preview-drag`)
+in the visual selection's wash, from its press row through the pointer's and across the
+margins and slots between them, drawn before the chrome and slots so they sit on it. The
+"+" rides on the pointer's row, and a faded accent bar (`data-caret-preview-drag-bar`),
+the source gutter's selection ticks drawn as one, runs the band's length down the "+"
+lane. The bands, the cursor's too, glide between rows on `--dur-state`, the cursor follow
+scroll's duration, and land in place on an entry, a scroll, a press or release, a layout
+bump, or a jump of more than two rows. `withinLines` counts those rows as visual lines,
+not pixels, so a heading's margins never turn its neighbour into a jump. Once the composer
+opens, the band and bar hold the rows its lines hold while it drafts, as the source view's
+`selectedRange` holds its lines, and the text highlight a focused comment gets gives way
+to them. `lineComments` stays source-only: its drag readout, gutter drag and drag hint
+chip belong to the source view's gutter, and the preview's drag band, bar and "+" are
+`textComments`' own.
 
 The preview renders a version once. `memoLast` keys on the text and the set of resolved
 paths the render holds literal, so a toggle flip or a same-version poll tick reuses it.
