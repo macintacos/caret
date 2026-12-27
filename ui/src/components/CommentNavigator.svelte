@@ -289,6 +289,7 @@
     font-weight: 600;
   }
   .nav-close {
+    position: relative;
     margin-left: auto;
     display: inline-flex;
     align-items: center;
@@ -306,6 +307,11 @@
   }
   .nav-close:is(:hover, :focus-visible) {
     color: var(--ink);
+  }
+  .nav-close::after {
+    content: "";
+    position: absolute;
+    inset: -0.45rem;
   }
 
   .nav-search {
@@ -447,5 +453,11 @@
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
+  }
+  /* A touch device has no keys to press. */
+  @media (hover: none) and (pointer: coarse) {
+    .nav-hints {
+      display: none;
+    }
   }
 </style>

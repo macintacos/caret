@@ -3843,6 +3843,13 @@
     }
   }
 
+  /* On a phone the find row needs the whole header, so the view keys wait out a search. */
+  @media (max-width: 479px) {
+    .plan-header.searching :global(.compare-picker) {
+      display: none;
+    }
+  }
+
   /* The crumbs' slot, and the stage the find row slides across: the clip at its end is
      what makes the row come out of the Search entry. */
   .crumb-slot {
@@ -4125,6 +4132,12 @@
     align-items: center;
     justify-content: center;
     pointer-events: none;
+  }
+  /* A tap on a row comments on it, and the preview keeps no lane for the "+" there. */
+  @media (hover: none) and (pointer: coarse) {
+    .preview-plus {
+      display: none;
+    }
   }
   /* The accent key's recipe from atoms.css, on no tray. Keep in sync with coreStyles.ts's
      [data-utility-button] rules and the library's. */

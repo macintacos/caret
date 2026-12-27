@@ -275,6 +275,15 @@
     font-size: calc(var(--text-base) * var(--preview-scale));
     overflow-wrap: break-word;
   }
+  /* The start padding is the lane the "+" shows in, and a touch device shows none, so both
+     sides match there. The column gives up the same room, so its lines wrap as they do with
+     the lane. */
+  @media (hover: none) and (pointer: coarse) {
+    .plan-preview {
+      --column: calc(800em / 15 - (2ch + 25em / 15 - 0.8em));
+      padding-inline-start: 0.8em;
+    }
+  }
   /* A comment slot's room in the text (previewComments.ts's gaps): a row of its own, in a
      table a table row. */
   .plan-preview :global([data-preview-gap]) {

@@ -230,4 +230,23 @@
       var(--bed-shade),
       inset 0 1px var(--press-blur) var(--press-shade);
   }
+
+  /* A phone's bar holds the path and the review's status. The build tag goes, as Settings
+     names the build, and so does the shortcuts key, as a phone has no keyboard. */
+  @media (max-width: 479px) {
+    .status-bar {
+      grid-template-columns: minmax(0, 1fr) max-content;
+    }
+    .status-bar > :global(.version-badge),
+    .status-bar-end > :global(.kbd-help-well) {
+      display: none;
+    }
+    .cwd {
+      grid-column: 1;
+      justify-self: start;
+    }
+    .status-bar-end {
+      grid-column: 2;
+    }
+  }
 </style>

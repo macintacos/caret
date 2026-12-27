@@ -132,6 +132,11 @@ All in `ui/src/styles/tokens.css`:
   column's opening, narrowest and widest widths are `OUTLINE_REM` in
   `ui/src/lib/outlineColumn.ts`. The plan's reading width is `MIN_READING_PX` in
   `ui/src/lib/fileDrawer.ts`. The column stops widening to keep it.
+- **Window widths:** in `ui/src/styles/layout.css`. `--w-min` is the narrowest window the
+  page supports, and the layout changes at `--w-phone`, `--w-tight` and `--w-narrow`. A
+  media query can't read a token, so it repeats the number. `ui/src/lib/layout.test.ts`
+  fails when a token differs from `ui/src/lib/layout.ts`, but it doesn't check the media
+  queries.
 
 ## Terminal
 

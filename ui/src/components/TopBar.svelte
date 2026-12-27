@@ -87,7 +87,7 @@
 <header class="topbar" data-source={source}>
   <div class="lead">
     <span class="brand" title="caret">
-      <span class="brand-caret" aria-hidden="true">^</span>caret
+      <span class="brand-caret" aria-hidden="true">^</span><span class="brand-word">caret</span>
     </span>
     <DevBadge {isDev} />
     <Separator orientation="vertical" style="height: 1.4rem; min-height: 0" />
@@ -500,6 +500,18 @@
        0.35rem rhythm rather than the topbar's 1rem gap. */
     .actions + .bell-slot {
       margin-left: calc(0.35rem - 1rem);
+    }
+  }
+  /* Below --w-phone the plan's name and the keys need the room: the wordmark is its caret
+     alone, and the revision reads in the status bar. */
+  @media (max-width: 479px) {
+    .lead {
+      --lead-min: 6rem;
+      gap: 0.5rem;
+    }
+    .brand-word,
+    .lead > :global(:is([data-slot="separator"], .version)) {
+      display: none;
     }
   }
   /* The approve rows live in the overflow menu but only belong there ≤ --w-tight;

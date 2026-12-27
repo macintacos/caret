@@ -133,6 +133,26 @@ Open items first, then the log, newest first.
   paints the waiting plan as an inverse `warning` fill with a 🥕 emoji. Either align it
   with the 2026-11-05 OpenCode decision or record why the two hosts differ.
 
+## 2026-12-27: the review page fits a phone
+
+The user saw Safari's buttons cover the plan's text on the outer screen of an iPhone Duo,
+a folding phone.
+
+- **The narrowest supported window is 320px, not 480px.** The page couldn't go under
+  480px. Safari leaves it 382px on that screen, so the rest ran under Safari's buttons.
+  320px is the width WCAG 1.4.10, Reflow, asks for.
+- **One new step, below 480px.** Windows of 480px and wider keep their layout. What the
+  step changes is in [`patterns.md` § On a phone](patterns.md#on-a-phone).
+- **caret doesn't set `viewport-fit=cover`.** It would run the page under Safari's
+  buttons, and every bar would then need insets.
+- **The page's background is `--body`, not `--paper`.** Safari shows it in the strip
+  behind its buttons, where `--paper` left a seam beside caret's bars.
+- **On touch, the preview's sides match, at 12px.** The left side was about 42px, the room
+  for the "+". A touch device doesn't need it, because a tap on a line adds a comment. The
+  user asked for the sides to look balanced.
+- **A comment in the source view ends inside the pane at every width.** Its card ran about
+  20px past, which hid part of Discard.
+
 ## 2026-11-18: a cited file reads as code
 
 - **A resolved reference wears inline code's type in the preview,** backticked or not:

@@ -4,6 +4,7 @@ import { readAppCss } from "$lib/appCss.ts";
 import {
   MIN_APP_WIDTH_PX,
   NARROW_WIDTH_PX,
+  PHONE_WIDTH_PX,
   REFERENCE_WIDTH_PX,
   TIGHT_WIDTH_PX,
 } from "$lib/layout.ts";
@@ -39,14 +40,16 @@ describe("reference width ↔ playwright viewport", () => {
 const appCss = readAppCss();
 
 describe("width foundation tokens ↔ app.css", () => {
-  test("the breakpoint constants form a coherent floor < tight < narrow < reference ramp", () => {
-    expect(MIN_APP_WIDTH_PX).toBeLessThan(TIGHT_WIDTH_PX);
+  test("the breakpoint constants form a coherent floor < phone < tight < narrow < reference ramp", () => {
+    expect(MIN_APP_WIDTH_PX).toBeLessThan(PHONE_WIDTH_PX);
+    expect(PHONE_WIDTH_PX).toBeLessThan(TIGHT_WIDTH_PX);
     expect(TIGHT_WIDTH_PX).toBeLessThan(NARROW_WIDTH_PX);
     expect(NARROW_WIDTH_PX).toBeLessThan(REFERENCE_WIDTH_PX);
   });
 
   test("app.css :root mirrors each width constant as a --w-* token", () => {
     expect(appCss).toContain(`--w-min: ${MIN_APP_WIDTH_PX}px`);
+    expect(appCss).toContain(`--w-phone: ${PHONE_WIDTH_PX}px`);
     expect(appCss).toContain(`--w-narrow: ${NARROW_WIDTH_PX}px`);
     expect(appCss).toContain(`--w-tight: ${TIGHT_WIDTH_PX}px`);
   });

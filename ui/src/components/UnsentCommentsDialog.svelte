@@ -4,7 +4,9 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import type { ReviewContext } from "$lib/editorCompletion.ts";
   import { isSubmitChord } from "$lib/keys.ts";
+  import { topmostDialogContent } from "$lib/modalStack.ts";
   import { ariaKeyshortcutsFor } from "$lib/shortcuts/index.ts";
+  import { touchOnly } from "$lib/touch.ts";
   import Icon from "@/components/Icon.svelte";
   import MarkdownEditor from "@/components/MarkdownEditor.svelte";
   import Modal from "@/components/Modal.svelte";
@@ -126,9 +128,11 @@
   onOpenAutoFocus={(e) => {
     // Prevent bits-ui's first-focusable focus either way — it would land on
     // Cancel. With notes shown, MarkdownEditor autofocuses its own contenteditable
-    // on mount (with preventScroll), so nothing more is needed here.
+    // on mount (with preventScroll), except on touch, where a keyboard would cover the
+    // dialog's keys, so the dialog takes focus.
     e.preventDefault();
     if (!showNotes) confirmEl?.focus();
+    else if (touchOnly()) topmostDialogContent()?.focus();
   }}
 >
   {#snippet description()}
@@ -172,7 +176,7 @@
     <div class="field">
       <span class="form-label">Notes for the agent <span class="optional">(optional)</span></span>
       <MarkdownEditor
-        autofocus
+        autofocus={!touchOnly()}
         value={notes}
         placeholder="Anything the agent should fold into the work — no re-planning needed."
         ariaLabel="Notes for the agent"

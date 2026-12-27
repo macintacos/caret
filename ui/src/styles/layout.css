@@ -12,7 +12,8 @@
    the canonical source those literals must match. --w-min is the exception — it's
    consumed directly by the .shell floor below. */
 :root {
-  --w-min: 480px;
+  --w-min: 320px;
+  --w-phone: 480px;
   --w-tight: 640px;
   --w-narrow: 960px;
   /* Bottom status-bar height (EXC-787), consumed by StatusBar and by the

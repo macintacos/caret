@@ -146,6 +146,14 @@ button.tray:is(:hover, :focus-visible, [data-cursor]) > .cap {
   --cap-now: var(--cap-face-hover);
   color: var(--cap-label-hover);
 }
+/* iOS keeps :hover on whatever was tapped last, so a key just turned off would still look
+   on. */
+@media (hover: none) {
+  :where(.cap, button.float-chip, [data-slot="toggle-group-item"]):hover:not(:focus-visible, [aria-expanded="true"]) {
+    --cap-now: var(--cap-face);
+    color: var(--cap-label);
+  }
+}
 /* The press: the key travels down --key-sink below its place, its side and shadow
    collapse into the well, and its shading flips concave, dark at the top where it was
    lit. data-key-pressed is the same press played by the control's shortcut
@@ -530,6 +538,19 @@ button.tray:is(:active, [data-key-pressed]) > .cap {
   background: var(--group-floor);
   box-shadow: inset 0 7px 8px -7px var(--pane-shade);
 }
+/* On a phone the keys share the shelf's width, and three, which don't fit side by side,
+   stack with the primary first. */
+@media (max-width: 479px) {
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) > .tray {
+    > * {
+      flex: 1 1 auto;
+    }
+    &:has(> :nth-child(3)) {
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
+  }
+}
 /* Not concentric with the action tray on a footer shelf: the shelf's 1rem padding is too
    wide an inset, and matching it rounded these modals at 27px. :where() lets a modal's own
    rule, such as narrow Settings', override it. */
@@ -825,6 +846,11 @@ button.tray:is(:active, [data-key-pressed]) > .cap {
   content: "";
   position: absolute;
   inset: -7px;
+}
+@media (pointer: coarse) {
+  .ref-icon-btn::after {
+    inset: -15px;
+  }
 }
 /* The loading/error/empty state row both surfaces show in place of their
    content. */

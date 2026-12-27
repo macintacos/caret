@@ -68,8 +68,8 @@
         {/if}
       </button>
       {#if showCovered}
-        <Separator orientation="vertical" style="height: 0.9em; min-height: 0" />
-        <span class="stat">
+        <Separator class="covered-rule" orientation="vertical" style="height: 0.9em; min-height: 0" />
+        <span class="stat covered-stat">
           <span class="num covered">{coveredLines}</span>
           <span class="label">{coveredLines === 1 ? "line" : "lines"}</span>
         </span>
@@ -140,6 +140,13 @@
     color: inherit;
     cursor: pointer;
     border-radius: var(--radius);
+    position: relative;
+  }
+  /* The bar's height to press, round a line of text. */
+  .comments-toggle::after {
+    content: "";
+    position: absolute;
+    inset: -0.65rem 0;
   }
   .comments-toggle:is(:hover, :focus-visible) .label,
   .comments-toggle[aria-expanded="true"] .label {
@@ -170,6 +177,13 @@
   }
   .label {
     color: var(--ink-soft);
+  }
+  /* A phone's bar gives the lines tally's room to the path beside it. */
+  @media (max-width: 479px) {
+    .status-strip > :global(.covered-rule),
+    .covered-stat {
+      display: none;
+    }
   }
   /* :global because the Badge is a child component and its class carries no scope
      hash. Tightens the shadcn default down to the dense strip's scale. */

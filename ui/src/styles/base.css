@@ -13,7 +13,7 @@ body {
 
 body {
   font-family: var(--font-sans);
-  background: var(--paper);
+  background: var(--body);
   color: var(--ink);
   font-size: 15px;
   line-height: var(--leading-normal);
@@ -408,6 +408,14 @@ button {
      15px enlarges them. Buttons with their own font-size still win. */
   button {
     font-size: var(--text-base);
+  }
+}
+
+/* iOS zooms the page into a focused field whose text is under 16px, which pushes caret's
+   right side off the screen. !important because every field sets a size of its own. */
+@media (hover: none) and (pointer: coarse) {
+  :is(input, .cm-scroller) {
+    font-size: max(16px, 1rem) !important;
   }
 }
 

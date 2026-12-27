@@ -17,7 +17,9 @@
     sourceLines,
   } from "$lib/feedback.ts";
   import { isSubmitChord } from "$lib/keys.ts";
+  import { topmostDialogContent } from "$lib/modalStack.ts";
   import { ariaKeyshortcutsFor } from "$lib/shortcuts/index.ts";
+  import { touchOnly } from "$lib/touch.ts";
   import ConfirmPopover from "@/components/ConfirmPopover.svelte";
   import Icon from "@/components/Icon.svelte";
   import MarkdownEditor from "@/components/MarkdownEditor.svelte";
@@ -132,8 +134,10 @@
   onOpenAutoFocus={(e) => {
     // MarkdownEditor autofocuses its own contenteditable on mount (with
     // preventScroll); prevent bits-ui's default first-focusable focus so it
-    // stays on the editor rather than jumping to the first button.
+    // stays on the editor rather than jumping to the first button. On touch the dialog
+    // takes focus, because a keyboard would cover its keys.
     e.preventDefault();
+    if (touchOnly()) topmostDialogContent()?.focus();
   }}
 >
   <div class="body" role="presentation" onkeydown={onKey}>
@@ -147,7 +151,7 @@
         ariaLabel="General comment"
         ariaRequired={generalRequired}
         {reviewContext}
-        autofocus
+        autofocus={!touchOnly()}
         onInput={onGeneralCommentInput}
         onSubmitChord={submit}
         onCancelChord={onCancel}
@@ -422,6 +426,17 @@
   .inline-actions,
   .scratch-actions {
     flex: none;
+  }
+  /* On a phone the actions would leave the comment a letter, so they take a line of
+     their own under it. */
+  @media (max-width: 479px) {
+    .row-head {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .row-head > :global(.row-trigger) {
+      flex: 1 0 100%;
+    }
   }
 
   .scratches .form-label {

@@ -16,9 +16,27 @@ import type { Page } from "@playwright/test";
 
 import { currentCrumb } from "@test/e2e/support/chrome.ts";
 import { makeProject } from "@test/e2e/support/file-refs.ts";
-import { expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
-import { PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
-import { MIN_APP_WIDTH_PX, NARROW_WIDTH_PX, TIGHT_WIDTH_PX } from "@ui/src/lib/layout.ts";
+import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
+import { PLAN_PREVIEW, PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
+import {
+  MIN_APP_WIDTH_PX,
+  NARROW_WIDTH_PX,
+  PHONE_WIDTH_PX,
+  TIGHT_WIDTH_PX,
+} from "@ui/src/lib/layout.ts";
+
+// What Safari leaves the page on an iPhone Duo's outer screen. It draws its own buttons
+// over anything wider, so a control past this edge is out of reach.
+const DUO_OUTER = { width: 382, height: 580 };
+
+const SWEEP = [
+  NARROW_WIDTH_PX,
+  TIGHT_WIDTH_PX,
+  PHONE_WIDTH_PX,
+  PHONE_WIDTH_PX - 1,
+  DUO_OUTER.width,
+  MIN_APP_WIDTH_PX,
+];
 
 test("no surface overflows the viewport horizontally across the breakpoint sweep", async ({
   daemon,
@@ -35,7 +53,7 @@ test("no surface overflows the viewport horizontally across the breakpoint sweep
   // cannot blow the floor either. expect.poll absorbs the
   // matchMedia-driven reflow after each resize; the 1px slack covers sub-pixel
   // rounding of scrollWidth, well under any real regression.
-  for (const width of [NARROW_WIDTH_PX, TIGHT_WIDTH_PX, MIN_APP_WIDTH_PX]) {
+  for (const width of SWEEP) {
     await page.setViewportSize({ width, height: 900 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), {
@@ -159,7 +177,7 @@ test("the find row and the compare controls fit the plan header across the sweep
 
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  for (const width of [NARROW_WIDTH_PX, TIGHT_WIDTH_PX, MIN_APP_WIDTH_PX]) {
+  for (const width of SWEEP) {
     await page.setViewportSize({ width, height: 900 });
     await findRowFits(page, `at ${width}px`);
     await expect
@@ -308,4 +326,139 @@ test("TopBar secondary actions stay reachable via the overflow menu at a narrow 
   await overflow.click();
   await expect(page.getByRole("menuitem", { name: "Request changes" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Reject" })).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: DUO_OUTER });
+
+  // Every control on screen, or in the open dialog, that the window cuts off, by name.
+  const cutOff = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document;
+      const names: string[] = [];
+      for (const el of root.querySelectorAll("button, input, [role='menuitem']")) {
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
+        const { left, right } = el.getBoundingClientRect();
+        if (left < 0 || right > window.innerWidth) {
+          names.push(el.getAttribute("aria-label") ?? el.textContent?.trim() ?? el.className);
+        }
+      }
+      return names;
+    });
+
+  const COMMENT = "Say who reads the cache before this step changes how it is filled.";
+
+  async function openWithAComment(daemon: Daemon, page: Page): Promise<void> {
+    const id = await daemon.seed();
+    await daemon.addVersion(
+      id,
+      "# Plan\n\n## Setup\n\nA revised step.\n\n## Rollout\n\nShip it.\n",
+    );
+    const [review] = await daemon.listReviews();
+    await daemon.putDraft(review!.id, {
+      annotations: [{ id: "ann-1", startLine: 5, endLine: 5, comment: COMMENT }],
+    });
+    await daemon.seed({ plan: "# Another plan\n\nWaits its turn.\n" });
+    await page.goto(`/?review=${review!.id}`);
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+  }
+
+  test("every control stays inside the window, in either view", async ({ daemon, page }) => {
+    await openWithAComment(daemon, page);
+    const source = page.locator(".source-toggle");
+    await expect(source).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect.poll(() => cutOff(page)).toEqual([]);
+
+    await source.tap();
+    await expect(source).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect.poll(() => cutOff(page)).toEqual([]);
+  });
+
+  test("the preview's sides match, and a tap on a line comments on it", async ({
+    daemon,
+    page,
+  }) => {
+    await openWithAComment(daemon, page);
+    await page.locator(".source-toggle").tap();
+    const preview = page.locator(PLAN_PREVIEW);
+    await expect(preview).toBeVisible();
+    const [start, end] = await preview.evaluate((el) => {
+      const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(el);
+      return [paddingInlineStart, paddingInlineEnd];
+    });
+    expect(start).toBe(end);
+
+    await preview.getByText("Ship it.").tap();
+    await expect(page.getByRole("dialog", { name: "Add a comment" })).toBeVisible();
+    await expect(page.locator(".preview-plus")).toBeHidden();
+  });
+
+  test("the approve dialog's three keys stack inside it", async ({ daemon, page }) => {
+    await openWithAComment(daemon, page);
+    await page.getByRole("button", { name: /^More actions/ }).tap();
+    await page.locator(".overflow-approve").first().tap();
+
+    const dialog = page.getByRole("dialog", { name: "Approve this plan?" });
+    await expect(dialog.getByRole("button", { name: "Approve with comments" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await expect.poll(() => cutOff(page)).toEqual([]);
+    // A focused field would raise the keyboard over the keys.
+    await expect(dialog).toBeFocused();
+  });
+
+  test("Request changes shows a comment's text above its keys", async ({ daemon, page }) => {
+    await openWithAComment(daemon, page);
+    await page.getByRole("button", { name: /^More actions/ }).tap();
+    await page.getByRole("menuitem", { name: /Request changes/ }).tap();
+
+    const text = page.locator(".inline-row .clamp-line");
+    await expect(text).toBeVisible();
+    const words = await text.boundingBox();
+    const key = await page.getByRole("button", { name: "Mark as unsent" }).boundingBox();
+    expect(words!.width).toBeGreaterThan(DUO_OUTER.width / 3);
+    expect(key!.y).toBeGreaterThanOrEqual(words!.y + words!.height);
+    await expect(page.getByRole("dialog")).toBeFocused();
+  });
+
+  // iOS zooms the page into a focused field whose text is under 16px, and the zoomed page
+  // runs under Safari's buttons again.
+  test("every text field is big enough that iOS doesn't zoom into it", async ({ daemon, page }) => {
+    await openWithAComment(daemon, page);
+    const size = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+
+    await page.getByRole("button", { name: "Search", exact: true }).tap();
+    await expect(page.getByRole("textbox", { name: "Search plan" })).toBeVisible();
+    expect(await size(".search-input")).toBeGreaterThanOrEqual(16);
+    await page.getByRole("button", { name: "Close search" }).tap();
+
+    await page.getByRole("button", { name: /^More actions/ }).tap();
+    await page.getByRole("menuitem", { name: /Request changes/ }).tap();
+    await expect(page.locator(".cm-content")).toBeVisible();
+    expect(await size(".cm-content")).toBeGreaterThanOrEqual(16);
+  });
+});
+
+// The library sizes a comment to the content column, which leaves out caret's own seam, so
+// the card once ran past the pane and hid the end of its Discard key at every width.
+test("a source view comment stays inside the pane", async ({ daemon, page }) => {
+  const id = await daemon.seed();
+  await daemon.putDraft(id, {
+    annotations: [{ id: "ann-1", startLine: 7, endLine: 8, comment: "Say why." }],
+  });
+  await page.setViewportSize({ width: TIGHT_WIDTH_PX, height: 900 });
+  await page.goto("/");
+  const plan = await planSurface(page);
+
+  const discard = page.getByRole("button", { name: "Discard comment" });
+  await expect(discard).toBeVisible();
+  const key = await discard.boundingBox();
+  const pane = await plan.boundingBox();
+  expect(key!.x + key!.width).toBeLessThanOrEqual(pane!.x + pane!.width);
 });
