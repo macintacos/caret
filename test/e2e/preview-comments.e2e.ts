@@ -527,11 +527,9 @@ test("flipping surfaces keeps every anchor and returns an open composer as a scr
   page,
 }) => {
   const s = await seedPreview(daemon, page);
-  const anchors = async () =>
-    (await daemon.getReview(s.id)).body?.annotations?.map((a) =>
-      "startLine" in a ? [a.id, a.startLine, a.endLine] : [a.id],
-    );
-  const before = await anchors();
+  const saved = page.waitForResponse(
+    (res) => res.request().method() === "PUT" && res.url().endsWith("/draft"),
+  );
 
   await sourceToggle(page).click();
   await expect(page.locator(PLAN_PREVIEW)).toHaveCount(0);
@@ -542,7 +540,19 @@ test("flipping surfaces keeps every anchor and returns an open composer as a scr
   await sourceToggle(page).click();
   await expect(page.locator(PLAN_PREVIEW)).toHaveCount(0);
 
-  await expect.poll(anchors).toEqual(before);
+  await saved;
+  await expect
+    .poll(async () =>
+      (await daemon.getReview(s.id)).body?.annotations?.map((a) =>
+        "startLine" in a ? [a.id, a.startLine, a.endLine] : [a.id],
+      ),
+    )
+    .toEqual([
+      ["ann-1", s.near + 1, s.near + 2],
+      ["ann-2", s.itemFour, s.itemFour],
+      ["ann-3", s.far, s.far],
+      ["ann-4", s.far + 2, s.far + 2],
+    ]);
   await expect
     .poll(async () =>
       (await daemon.getReview(s.id)).body?.composerScratches?.map((c) => [
@@ -552,6 +562,15 @@ test("flipping surfaces keeps every anchor and returns an open composer as a scr
       ]),
     )
     .toEqual([[s.code, s.code, "an unsent code note"]]);
+});
+
+test("a reload keeps the comments saved beside an unsent draft", async ({ daemon, page }) => {
+  await seedPreview(daemon, page, { preview: false });
+  await expect(page.locator("[data-annotation-card]")).toHaveCount(4);
+
+  await page.reload();
+  await planSurface(page);
+  await expect(page.locator("[data-annotation-card]")).toHaveCount(4);
 });
 
 test("a focused comment on a code line stays highlighted once the block is highlighted", async ({

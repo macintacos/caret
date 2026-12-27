@@ -217,6 +217,10 @@ export function createAutosave(
       store.generalCommentDraft = "";
     },
     setScratches(next) {
+      // A mounting view echoes the active review's scratches before syncActive loads it.
+      // Until then the copy is empty or the previous review's, and a save would put that
+      // over this review's comments.
+      if (activeId() !== lastDraftLoadedId) return;
       const cleaned = copyScratches(next);
       // The controller echoes the just-served set back through here on every
       // reseed; an unchanged set must not schedule a redundant PUT, nor flip

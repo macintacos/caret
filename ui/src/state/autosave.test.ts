@@ -342,9 +342,48 @@ describe("annotation CRUD", () => {
 });
 
 describe("composer scratches", () => {
+  test("a review's scratches mirrored before it loads save nothing", () => {
+    const served = review({
+      annotations: [ann("a1")],
+      generalCommentDraft: "gc",
+      composerScratches: [scratch(2, "wip")],
+    });
+    const store = makeStore();
+    const { autosave, timer } = build(store, () => "r1");
+    // The mounting view echoes the served scratches before App's syncActive runs.
+    autosave.setScratches([scratch(2, "wip")]);
+    autosave.syncActive(served);
+    expect(timer.armed()).toBe(false);
+    expect(saves).toEqual([]);
+    expect(store.annotations).toEqual([ann("a1")]);
+  });
+
+  test("a switch saves the pending edit to the review it was made on", () => {
+    const store = makeStore();
+    let active = "r1";
+    const { autosave } = build(store, () => active);
+    autosave.syncActive(
+      review({ id: "r1", annotations: [ann("a1")], composerScratches: [scratch(1, "one")] }),
+    );
+    autosave.editGeneralComment("for r1");
+    active = "r2";
+    autosave.setScratches([scratch(9, "two")]);
+    autosave.syncActive(review({ id: "r2", composerScratches: [scratch(9, "two")] }));
+    expect(saves).toEqual([
+      {
+        id: "r1",
+        annotations: [ann("a1")],
+        generalCommentDraft: "for r1",
+        composerScratches: [scratch(1, "one")],
+        version: 1,
+      },
+    ]);
+  });
+
   test("setScratches schedules a save carrying the scratches", () => {
     const store = makeStore();
     const { autosave, timer } = build(store, () => "r1");
+    autosave.syncActive(review({}));
     autosave.setScratches([scratch(2, "wip")]);
     expect(timer.armed()).toBe(true);
     timer.fire();
@@ -356,8 +395,9 @@ describe("composer scratches", () => {
     // The controller reseeds on load / switch / version change, echoing the just-
     // served set back through App's onChange mirror. An unchanged set must not schedule
     // a redundant PUT (nor flip pendingSaveId onto the freshly-seeded review).
-    const store = makeStore({ composerScratches: [scratch(2, "wip")] });
+    const store = makeStore();
     const { autosave, timer } = build(store, () => "r1");
+    autosave.syncActive(review({ composerScratches: [scratch(2, "wip")] }));
     autosave.setScratches([scratch(2, "wip")]); // structurally equal → no-op
     expect(timer.armed()).toBe(false);
     expect(saves).toHaveLength(0);
@@ -366,6 +406,7 @@ describe("composer scratches", () => {
   test("flushPending sends the scratches alongside annotations and the draft", async () => {
     const store = makeStore();
     const { autosave } = build(store, () => "r1");
+    autosave.syncActive(review({}));
     autosave.setScratches([scratch(5, "here")]);
     autosave.editGeneralComment("gc");
     await autosave.flushPending();
@@ -388,6 +429,7 @@ describe("composer scratches", () => {
   test("setScratches strips the controller's derived key before persisting", () => {
     const store = makeStore();
     const { autosave, timer } = build(store, () => "r1");
+    autosave.syncActive(review({}));
     // The source-view controller emits ComposerScratch objects (with a `key`);
     // the persisted PersistedScratch shape must not carry it.
     autosave.setScratches([
@@ -422,6 +464,7 @@ describe("composer scratches", () => {
     const store = makeStore();
     let active = "r1";
     const { autosave } = build(store, () => active);
+    autosave.syncActive(review({}));
     autosave.setScratches([scratch(1, "r1-scratch")]);
     const flushing = autosave.flushPending();
     active = "r2";
