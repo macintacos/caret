@@ -3,6 +3,44 @@
 Every caret release, newest first, as its
 [GitHub Release](https://github.com/macintacos/caret/releases) describes it.
 
+## v1.11.6
+
+Released 2026-12-27 ·
+[GitHub release](https://github.com/macintacos/caret/releases/tag/v1.11.6)
+
+caret 1.11.6 fits the review page to a phone: below 480px it switches to a phone layout,
+so the browser's own buttons no longer cover part of the plan or caret's controls. It also
+makes the page easier to use by touch on a device of any size: tapping a text field no
+longer zooms the page, and the keyboard stays down when Approve or Request changes opens.
+
+### Added
+
+- A phone layout for windows narrower than 480px, down to 320px. The top and status bars
+    drop their least-used parts so the plan's title gets the room, the open search row
+    takes the whole plan header, and a dialog's three buttons stack with the main one on
+    top. On most phones, **Approve**, **Request changes** and **Reject** are in the `…`
+    menu at the top right.
+
+### Changed
+
+- On a touch device, the preview's left padding matches its right. The extra room was
+    for the `+` that shows on hover; tapping a line still adds a comment.
+- The smallest controls, such as a comment's **Edit**, are easier to press. They look
+    the same.
+- The page's background is the colour of the bars, because Safari shows it behind its
+    own buttons.
+
+### Fixed
+
+- On a touch device, tapping a text field no longer zooms the page.
+- On a touch device, the keyboard stays down when **Approve** or **Request changes**
+    opens. It used to cover the dialog's buttons.
+- On a touch device, a tapped button no longer keeps its hover look.
+- A comment in the source view ends inside the pane. It ran about 20px past the edge,
+    which hid part of **Discard**.
+
+**Full Changelog**: https://github.com/macintacos/caret/compare/v1.11.5...v1.11.6
+
 ## v1.11.5
 
 Released 2026-12-22 ·
