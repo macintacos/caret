@@ -74,7 +74,8 @@ export interface Autosave {
   /** Clear the local general-comment draft (after a deny clears it server-side). */
   clearGeneralComment: () => void;
   /** Replace the working-copy scratches (mirrored up from the source-view
-   * controller on every change) and schedule a debounced save. */
+   * controller on every change) and schedule a debounced save. Ignored until
+   * `syncActive` has loaded the active review, and when nothing changed. */
   setScratches: (next: readonly PersistedScratch[]) => void;
 }
 
@@ -107,8 +108,9 @@ export function createAutosave(
   let lastLoadedKey: string | null = null;
   // The draft is review-scoped, so it seeds on id change only — NOT on a version
   // change (a revision keeps the same review) and NOT on the 2s poll, which would
-  // otherwise stomp live keystrokes 0–2s after each one.
-  let lastDraftLoadedId: string | null = null;
+  // otherwise stomp live keystrokes 0–2s after each one. Also gates setScratches,
+  // which must not save a review that has not loaded.
+  let loadedReviewId: string | null = null;
 
   async function flushPending(): Promise<void> {
     if (saveTimer) {
@@ -174,15 +176,15 @@ export function createAutosave(
         // (none), never a prior version's stale line anchors.
         store.composerScratches = copyScratches(active.composerScratches);
         currentVersionNum = active.version;
-        if (active.id !== lastDraftLoadedId) {
-          lastDraftLoadedId = active.id;
+        if (active.id !== loadedReviewId) {
+          loadedReviewId = active.id;
           store.focusedStop = null;
           store.generalCommentDraft = active.generalCommentDraft ?? "";
         }
       } else if (!active) {
         void flushPending();
         lastLoadedKey = null;
-        lastDraftLoadedId = null;
+        loadedReviewId = null;
         store.annotations = [];
         store.generalCommentDraft = "";
         store.composerScratches = [];
@@ -217,10 +219,14 @@ export function createAutosave(
       store.generalCommentDraft = "";
     },
     setScratches(next) {
+      // Seeding the view echoes the served set back here before syncActive loads the
+      // review. Until then the copy is empty or the previous review's, and a save would
+      // put that over this review's comments. A version bump passes: its save names the
+      // old version, so the daemon drops the anchored fields.
+      if (activeId() !== loadedReviewId) return;
+
+      // An echo that changes nothing must not schedule a PUT.
       const cleaned = copyScratches(next);
-      // The controller echoes the just-served set back through here on every
-      // reseed; an unchanged set must not schedule a redundant PUT, nor flip
-      // pendingSaveId onto the freshly-seeded review.
       if (scratchesEqual(cleaned, store.composerScratches)) return;
       store.composerScratches = cleaned;
       scheduleSave();
