@@ -574,6 +574,7 @@ function doctorEnv(stateHome: string): Record<string, string> {
     XDG_STATE_HOME: stateHome,
     CARET_PORT: String(freePort()),
     CLAUDE_CONFIG_DIR: join(stateHome, "claude"),
+    CODEX_HOME: join(stateHome, "codex"),
     OPENCODE_CONFIG_DIR: join(stateHome, "opencode"),
     PI_CODING_AGENT_DIR: join(stateHome, "pi"),
   };

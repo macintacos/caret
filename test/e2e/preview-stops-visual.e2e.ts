@@ -118,10 +118,9 @@ const STEP_BUDGET_MS = 15_000;
 
 type Position = { key: string; top: number };
 
-/** Reads where the cursor rests in one in-page pass — the focused card or marker, else the
- * line cursor once its glide has ended — or, given `settleFrom`, waits frame by frame until
- * it rests somewhere else for two frames running, returning null once `budget` ms pass
- * without that. */
+/** Waits frame by frame until the cursor, the focused card or marker, else the line cursor
+ * once its glide has ended, rests for two frames running, somewhere other than `settleFrom`
+ * when given. Null once `budget` ms pass without that. */
 function probe(page: Page, view: View, settleFrom?: Position): Promise<Position | null> {
   return page.evaluate(
     async ({ stop, band, inShadow, from, budget }) => {
@@ -143,7 +142,6 @@ function probe(page: Page, view: View, settleFrom?: Position): Promise<Position 
         const top = Math.round(line.getBoundingClientRect().top);
         return { key: `line ${line.getAttribute("data-line")} @${top}`, top };
       };
-      if (!from) return read();
       const same = (a: Position | null, b: Position | null) =>
         a?.key === b?.key && a?.top === b?.top;
       const end = performance.now() + budget;
@@ -166,11 +164,10 @@ function probe(page: Page, view: View, settleFrom?: Position): Promise<Position 
   );
 }
 
-/** Where the cursor rests once it has mounted. */
+/** Where the cursor first comes to rest. */
 async function position(page: Page, view: View): Promise<Position> {
-  await expect.poll(() => probe(page, view)).not.toBeNull();
   const at = await probe(page, view);
-  if (!at) throw new Error("the cursor vanished after mounting");
+  if (!at) throw new Error("the cursor never came to rest");
   return at;
 }
 
