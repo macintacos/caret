@@ -188,6 +188,8 @@ test("the outline column folds on --dur-state and stands on --dur-pane, the plan
   }
   expect(together(fold)).toBe(true);
   await expect(page.locator(".plan-outline")).toHaveCount(0);
+  // The column goes on a timer, which a busy host can fire before the plan has slid at all.
+  await layoutStill(page);
 
   await page.keyboard.press("Shift+Backslash");
   await expect(hideKey(page)).toBeVisible();

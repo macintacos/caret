@@ -564,17 +564,19 @@ test("caret redact reports when there are no logs to scrub", async () => {
 // `caret doctor` end-to-end (EXC-464): argv routing (human vs --json), the
 // always-on redaction, and the exit-0-on-degraded contract — real subprocess,
 // like the redact tests above. CARET_PORT points at a just-released free port
-// so the probe never touches a real daemon; both agent config dirs point at the
-// empty state home, which keeps installState hermetic ("unknown") and leaves
-// OpenCode's config carrying no caret entry, so the version check is skipped
-// and no run reaches npm.
+// so the probe never touches a real daemon; every agent's config dir points into
+// the empty state home, which keeps installState hermetic ("unknown") and leaves
+// OpenCode and Pi carrying no caret entry, so their version checks are skipped and
+// no run reaches npm.
 function doctorEnv(stateHome: string): Record<string, string> {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     XDG_STATE_HOME: stateHome,
     CARET_PORT: String(freePort()),
     CLAUDE_CONFIG_DIR: join(stateHome, "claude"),
+    CODEX_HOME: join(stateHome, "codex"),
     OPENCODE_CONFIG_DIR: join(stateHome, "opencode"),
+    PI_CODING_AGENT_DIR: join(stateHome, "pi"),
   };
   // Force the default config path (~/.config/...): its home prefix is exactly
   // what the always-on scrub must rewrite to ~.
