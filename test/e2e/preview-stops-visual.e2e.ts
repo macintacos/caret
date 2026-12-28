@@ -119,8 +119,9 @@ const STEP_BUDGET_MS = 15_000;
 type Position = { key: string; top: number };
 
 /** Reads where the cursor rests in one in-page pass — the focused card or marker, else the
- * line cursor — or, given `settleFrom`, waits frame by frame until it rests somewhere else
- * for two frames running, returning null once `budget` ms pass without that. */
+ * line cursor once its glide has ended — or, given `settleFrom`, waits frame by frame until
+ * it rests somewhere else for two frames running, returning null once `budget` ms pass
+ * without that. */
 function probe(page: Page, view: View, settleFrom?: Position): Promise<Position | null> {
   return page.evaluate(
     async ({ stop, band, inShadow, from, budget }) => {
@@ -136,7 +137,9 @@ function probe(page: Page, view: View, settleFrom?: Position): Promise<Position 
         }
         const bands = [...((inShadow ? sh : document)?.querySelectorAll(band) ?? [])];
         const [line] = bands;
-        if (!line || bands.length !== 1) return null;
+        // A band names its new line while still drawn over the old one, even under reduced
+        // motion, and a busy host can hold it there for frames.
+        if (!line || bands.length !== 1 || line.getAnimations().length > 0) return null;
         const top = Math.round(line.getBoundingClientRect().top);
         return { key: `line ${line.getAttribute("data-line")} @${top}`, top };
       };
@@ -148,7 +151,7 @@ function probe(page: Page, view: View, settleFrom?: Position): Promise<Position 
       while (performance.now() < end) {
         await new Promise(requestAnimationFrame);
         const now = read();
-        if (!same(now, from) && same(now, last)) return now;
+        if (now && !same(now, from) && same(now, last)) return now;
         last = now;
       }
       return null;
