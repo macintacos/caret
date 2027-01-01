@@ -11,6 +11,7 @@ import "$lib/appearance.ts";
 import "$lib/approveModePref.ts";
 import "$lib/completionPreviewPref.ts";
 import { knownPrefKeys } from "$lib/definePref.ts";
+import "$lib/detailOpenPref.ts";
 import "$lib/diffIndicatorsPref.ts";
 import "$lib/diffStylePref.ts";
 import "$lib/diffview/dragHint.ts";
