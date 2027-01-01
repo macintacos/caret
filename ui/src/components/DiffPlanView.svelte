@@ -132,6 +132,8 @@
   import { activeHeadingLine, extractHeadings, lineForSlug, slugForLine } from "$lib/toc.ts";
   import { DUO_WIDE_PX, NARROW_WIDTH_PX } from "$lib/layout.ts";
   import { onDuo } from "$lib/duo.ts";
+  import { sourcePlanLines, watchSourceLines } from "$lib/diffview/sourceLines.ts";
+  import type { PlanLines } from "$lib/planLines.ts";
   import { slideLayout, type SlidePart } from "$lib/layoutSlide.ts";
   import { createPaneMove } from "$lib/paneMove.ts";
   import {
@@ -169,6 +171,7 @@
     spanBands,
     stepVisualLine,
     type TextPoint,
+    previewPlanLines,
     visualLineBox,
     visualLineRange,
     withinLines,
@@ -215,6 +218,7 @@
   import Icon from "@/components/Icon.svelte";
   import KbdCap from "@/components/KbdCap.svelte";
   import CodeBlockChrome from "@/components/CodeBlockChrome.svelte";
+  import ReadingLine from "@/components/ReadingLine.svelte";
   import RefHintBadge from "@/components/RefHintBadge.svelte";
   import FileDrawer from "@/components/FileDrawer.svelte";
   import FilePreview from "@/components/FilePreview.svelte";
@@ -663,9 +667,10 @@
 
   // Parks in its own ResizeObserver callback, not on previewLayoutRev, so the re-park
   // paints in the rewrap's frame. Reads no api/host, so it needs no SURFACE_BEHAVIORS gate.
+  // On a Duo, ReadingLine keeps the current line instead.
   $effect(() => {
     const geometry = previewGeometry();
-    if (geometry === null) return;
+    if (duo || geometry === null) return;
     const { root, scroller, map } = geometry;
     return holdThroughRewrap({
       scroller,
@@ -2293,7 +2298,7 @@
   $effect(() => {
     const rev = previewLayoutRev;
     const p =
-      runs("keyboardCursor") && surface === "preview" && focusedStop == null
+      !duo && runs("keyboardCursor") && surface === "preview" && focusedStop == null
         ? previewCursor.point()
         : null;
     const map = p && previewSourceMap;
@@ -2336,7 +2341,7 @@
   let plusEl = $state<HTMLButtonElement | undefined>();
   $effect(() => {
     const scroller = scrollEl;
-    if (scroller == null || surface !== "preview" || !runs("textComments")) return;
+    if (duo || scroller == null || surface !== "preview" || !runs("textComments")) return;
     let raf = 0;
     let at: PreviewPointer | null = null;
     const schedule = () => {
@@ -2377,6 +2382,33 @@
       scroller.removeEventListener("pointerleave", onLeave);
     };
   });
+
+  // ----- The current line under a finger, on a Duo -----
+  let sourceLayoutRev = $state(0);
+  $effect(() => {
+    if (!duo || !runs("readingLine") || surface === "preview" || host == null) return;
+    return watchSourceLines(host, () => sourceLayoutRev++);
+  });
+
+  const readingContent = $derived(surface === "preview" ? previewEl : host);
+  function measureLines(): PlanLines | null {
+    if (surface !== "preview") return host && scrollEl ? sourcePlanLines(host, scrollEl) : null;
+    const geometry = previewGeometry();
+    return geometry && previewPlanLines({ ...geometry, lineHeight: lineHeightOf(geometry.root) });
+  }
+
+  // The source view comments on whole source lines.
+  const startOfLine = (line: number | null) => (line === null ? null : { line, column: 0 });
+  const currentPoint = $derived(
+    surface === "preview" ? previewCursor.point() : startOfLine(keyboardStore.cursorLine),
+  );
+
+  /** The line cursor onto `p`, leaving any hovered comment. */
+  function landReadingLine(p: TextPoint): void {
+    if (focusedStop != null) onFocusStop(null);
+    keyboardStore.cursorLine = p.line;
+    if (surface === "preview") keyboardStore.cursorPoint = p;
+  }
 
   function previewRowAt(y: number): TextPoint | null {
     const geometry = previewGeometry();
@@ -3087,12 +3119,13 @@
 
   // The one-time discoverability hint for the drag gesture: shown the first time
   // the reviewer hovers the gutter, dismissed (and remembered) the first time they
-  // actually drag, so it never nags. Seeded from persisted state at mount.
+  // actually drag, so it never nags. Seeded from persisted state at mount. Never on a Duo,
+  // where a drag scrolls the plan.
   let hintDismissed = $state(isDragHintDismissed());
   let hintVisible = $state(false);
 
   function showDragHint(): void {
-    if (runs("lineComments") && !hintDismissed) hintVisible = true;
+    if (!duo && runs("lineComments") && !hintDismissed) hintVisible = true;
   }
   function retireDragHint(): void {
     hintVisible = false;
@@ -3132,7 +3165,7 @@
   // grow as j/k extend it — parity with the drag path. Suppressed once the composer
   // opens (its own label takes over) so the readout and composer never stack.
   const rangeReadout = $derived.by(() => {
-    if (pending != null) return undefined;
+    if (duo || pending != null) return undefined;
     const range = visualSelection ?? dragRange;
     return range ? rangeLabel(range.startLine, range.endLine) : undefined;
   });
@@ -3479,6 +3512,23 @@
           </div>
         {/if}
       {/snippet}
+      <!-- First, so the line can stick to the scroller's top from the start. -->
+      {#if duo && runs("readingLine") && scrollEl && readingContent}
+        {#key surface}
+          <ReadingLine
+            scroller={scrollEl}
+            content={readingContent}
+            {measureLines}
+            layoutRev={surface === "preview" ? previewLayoutRev : sourceLayoutRev}
+            point={currentPoint}
+            commentFocused={focusedStop != null}
+            composing={pending != null}
+            covered={() => floatOpen}
+            onLand={landReadingLine}
+            onComment={surface === "preview" ? previewCursor.comment : keyboard.commentCursorLine}
+          />
+        {/key}
+      {/if}
       {#if showDiff}
         <!-- Compare mode: a diff between the selected version pair. Base is the
              reference version (the default base is the current version) and renders
@@ -3515,7 +3565,7 @@
           fileRefs={previewRefs}
           onFileRefClick={openFileRef}
           rowAt={previewRowAt}
-          onTextComment={runs("textComments") ? commentOnRows : undefined}
+          onTextComment={!duo && runs("textComments") ? commentOnRows : undefined}
           onCommentDrag={(anchor) => (dragAnchor = anchor)}
           selectText={selectingText}
           {foldedFrom}
@@ -3671,11 +3721,11 @@
           onFileRefClick={openFileRef}
           annotations={sourceAnnotations}
           options={readerOptions}
-          {gutter}
+          gutter={duo ? undefined : gutter}
           {contentKey}
           onReady={onSourceReady}
-          onLineComment={(line) => openRange(line, line)}
-          onLineRangeComment={(start, end) => openRange(start, end)}
+          onLineComment={duo ? undefined : (line) => openRange(line, line)}
+          onLineRangeComment={duo ? undefined : (start, end) => openRange(start, end)}
           onLineRangePreview={(range) => {
             // Starting a body drag retires the discoverability hint — it is the gesture
             // the hint advertises (the gutter drag retires it via onLineSelectionStart).
@@ -3683,7 +3733,7 @@
             dragRange = range ?? undefined;
           }}
           selectedRange={pending ?? visualSelection ?? null}
-          cursorLine={focusedStop ? null : keyboardStore.cursorLine}
+          cursorLine={duo || focusedStop ? null : keyboardStore.cursorLine}
           {searchMatches}
           currentMatchIndex={keyboardStore.searchIndex}
           {reflowedBlocks}

@@ -4,7 +4,7 @@
 // pure half: which device counts as a Duo, and that the Duo's styles reach no other.
 // narrow-regression.e2e.ts holds the layout any other phone takes at the same size.
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { commentTally } from "@test/e2e/support/chrome.ts";
 import { makeProject } from "@test/e2e/support/file-refs.ts";
@@ -15,7 +15,12 @@ import {
   untilStill,
   waitPastSafeModeGrace,
 } from "@test/e2e/support/fixtures.ts";
-import { PLAN_PREVIEW, PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
+import {
+  PLAN_PREVIEW,
+  PLAN_SURFACE,
+  pastScrollSettle,
+  planSurface,
+} from "@test/e2e/support/source-view.ts";
 import { finger } from "@test/e2e/support/touch.ts";
 import { DUO_SCREEN, DUO_WIDE_PX } from "@ui/src/lib/layout.ts";
 import { APPROVE_VARIANTS } from "@/adapters/opencode/approve.ts";
@@ -85,6 +90,37 @@ const outlineKey = (page: Page) =>
 const composer = (page: Page) => page.getByRole("dialog", { name: "Add a comment" });
 
 const VIEWS = ["preview", "source"] as const;
+type View = (typeof VIEWS)[number];
+
+const readingLine = (page: Page) => page.locator("[data-reading-line]");
+
+async function openIn(view: View, daemon: Daemon, page: Page, plan = PLAN): Promise<void> {
+  await openPlan(daemon, page, plan);
+  if (view === "preview") await showPreview(page);
+  await expect(readingLine(page)).toBeVisible();
+}
+
+const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+
+/** How far the line's middle stands from `text`'s, once both are still. */
+async function lineOffBy(page: Page, text: Locator): Promise<number> {
+  const gap = async () =>
+    middle((await readingLine(page).boundingBox())!) - middle((await text.boundingBox())!);
+  return Math.abs(await untilStill(gap));
+}
+
+/** Where a finger can press `text` itself. */
+async function pressPoint(text: Locator): Promise<{ x: number; y: number }> {
+  const box = (await text.boundingBox())!;
+  return { x: box.x + Math.min(box.width, 120) / 2, y: middle(box) };
+}
+
+const inPlan = (page: Page, text: string | RegExp) =>
+  page.locator(PLAN_SURFACE).getByText(text).first();
+/** A section's heading, which the source view draws with its marker. */
+const sectionHeading = (page: Page, n: number) => inPlan(page, new RegExp(`^(## )?Section ${n}$`));
+
+const scrolled = (page: Page) => page.locator(PLAN_SURFACE).evaluate((el) => el.scrollTop);
 
 for (const [pose, size] of Object.entries(POSES)) {
   test(`the decision stands at the foot of the screen, ${pose}`, async ({ daemon, page }) => {
@@ -386,6 +422,36 @@ test("open, the comments list opens above the tally that opens it", async ({ dae
   }
 });
 
+test("a tap just inside the next table row moves the line there", async ({ daemon, page }) => {
+  const rows = Array.from({ length: 30 }, (_, i) => `| Row ${i + 1} | x |`);
+  await openIn(
+    "preview",
+    daemon,
+    page,
+    `# Plan\n\n| Name | Mark |\n| --- | --- |\n${rows.join("\n")}\n`,
+  );
+  const row = (n: number) => page.locator(`${PLAN_SURFACE} tbody tr`).nth(n - 1);
+  const hand = await finger(page);
+  const tapRow = async (n: number, edge: "top" | "bottom") => {
+    await pastScrollSettle(page);
+    const box = (await row(n).boundingBox())!;
+    const y = edge === "top" ? box.y + 3 : box.y + box.height - 3;
+    await hand.tap({ x: box.x + 30, y });
+  };
+
+  for (const [n, edge] of [
+    [5, "top"],
+    [6, "top"],
+    [5, "bottom"],
+  ] as const) {
+    await tapRow(n, edge);
+    await expect.poll(() => lineOffBy(page, row(n))).toBeLessThan(8);
+    await expect(composer(page)).toHaveCount(0);
+  }
+  await tapRow(5, "bottom");
+  await expect(composer(page)).toBeVisible();
+});
+
 test("closed and sideways, one row holds both bars", async ({ daemon, page }) => {
   await openPlan(daemon, page);
   await page.setViewportSize(CLOSED_SIDEWAYS);
@@ -474,6 +540,161 @@ test("open and sideways, a file takes the outline's place and meets the plan at 
 });
 
 for (const view of VIEWS) {
+  test(`the line shows at once, and a tap on it comments there, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    const title = inPlan(page, /^(# )?Plan$/);
+    expect(await lineOffBy(page, title)).toBeLessThan(12);
+
+    const hand = await finger(page);
+    await hand.tap(await pressPoint(title));
+    await expect(composer(page)).toContainText("Line 1");
+  });
+
+  test(`the line's own key comments on it, in ${view}`, async ({ daemon, page }) => {
+    await openIn(view, daemon, page);
+    await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+    await expect(composer(page)).toContainText("Line 1");
+  });
+
+  test(`a tap on another line moves the line there and comments on nothing, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    const other = sectionHeading(page, 1);
+    const hand = await finger(page);
+    await hand.tap(await pressPoint(other));
+
+    await expect.poll(() => lineOffBy(page, other)).toBeLessThan(12);
+    await expect(composer(page)).toHaveCount(0);
+    await hand.tap(await pressPoint(other));
+    await expect(composer(page)).toContainText("Line 3");
+  });
+
+  for (const [gesture, steps] of Object.entries({ swipe: 16, flick: 3 })) {
+    test(`a ${gesture} scrolls the plan under the line and comments on nothing, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      // Long enough that no swipe here reaches its end in the source view.
+      await openIn(view, daemon, page, PLAN.repeat(4));
+      const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+      const title = inPlan(page, /^(# )?Plan$/);
+      const hand = await finger(page);
+      const from = { x: plan.x + plan.width / 2, y: plan.y + plan.height * 0.8 };
+      for (let swipe = 0; swipe < 3; swipe++) {
+        await hand.down(from);
+        await hand.slide({ x: from.x, y: from.y - 240 }, steps);
+        await hand.up();
+      }
+
+      await untilStill(() => scrolled(page));
+      expect(await scrolled(page)).toBeGreaterThan(200);
+      await expect(title).not.toBeInViewport();
+      const line = (await readingLine(page).boundingBox())!;
+      // Half the widest gap between two lines' middles, which a heading's margins make.
+      expect(Math.abs(middle(line) - plan.y - plan.height * 0.4)).toBeLessThan(30);
+      await expect(composer(page)).toHaveCount(0);
+    });
+  }
+}
+
+test("the source view's header covers none of the first line's pane", async ({ daemon, page }) => {
+  await openIn("source", daemon, page);
+  const header = page.locator(PLAN_SURFACE).locator("[data-diffs-header]");
+  for (const size of Object.values(POSES)) {
+    await page.setViewportSize(size);
+    expect(await lineOffBy(page, inPlan(page, "# Plan"))).toBeLessThan(1);
+    const { y, height } = (await header.boundingBox())!;
+    // The ring around the pane is half a pixel wide.
+    expect((await readingLine(page).boundingBox())!.y - 0.5).toBeGreaterThanOrEqual(y + height);
+  }
+});
+
+for (const [lines, pose] of [
+  [5, "CLOSED"],
+  [60, "CLOSED"],
+  [1200, "CLOSED"],
+  [60, "OPEN_SIDEWAYS"],
+] as const) {
+  test(`the "+" covers no line number in a plan of ${lines} lines, ${pose}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn("source", daemon, page, Array.from({ length: lines }, () => "Text.").join("\n"));
+    await page.setViewportSize(POSES[pose]);
+    const plus = (await readingLine(page).getByRole("button").boundingBox())!;
+    const leftmost = await page.locator(PLAN_SURFACE).evaluate((el) => {
+      const view = el.querySelector(".diffview")!;
+      const root = view.shadowRoot ?? view.querySelector("*")!.shadowRoot!;
+      const text = document.createRange();
+      return Math.min(
+        ...[...root.querySelectorAll("[data-line-number-content]")].map((number) => {
+          text.selectNodeContents(number);
+          return text.getBoundingClientRect().left;
+        }),
+      );
+    });
+    expect(leftmost).toBeGreaterThanOrEqual(plus.x + plus.width);
+  });
+}
+
+test("a wide table still pans sideways", async ({ daemon, page }) => {
+  const cells = Array.from({ length: 9 }, (_, i) => `a_long_cell_number_${i}`).join(" | ");
+  const rule = Array.from({ length: 9 }, () => "---").join(" | ");
+  const plan = `# Plan\n\n| ${cells} |\n| ${rule} |\n| ${cells} |\n`;
+  await openIn("preview", daemon, page, plan);
+  const table = page.locator(PLAN_PREVIEW).locator("table");
+  const box = (await table.boundingBox())!;
+  const hand = await finger(page);
+  await hand.down({ x: 300, y: middle(box) });
+  await hand.slide({ x: 120, y: middle(box) });
+  await hand.up();
+  await expect
+    .poll(() =>
+      table.evaluate((el) => {
+        let left = 0;
+        for (let at: Element | null = el; at; at = at.parentElement) left += at.scrollLeft;
+        return left;
+      }),
+    )
+    .toBeGreaterThan(50);
+  await expect(composer(page)).toHaveCount(0);
+});
+
+for (const view of VIEWS) {
+  test(`a link and a saved comment's keys take their own taps, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const origin = new URL(daemon.url).origin;
+    const id = await daemon.seed({ plan: `# Plan\n\nText.\n\n[the notes](${origin}/) say.\n` });
+    await daemon.putDraft(id, {
+      annotations: [{ id: "a", startLine: 1, endLine: 1, comment: "Why?" }],
+    });
+    await page.goto("/");
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+    if (view === "preview") await showPreview(page);
+
+    const hand = await finger(page);
+    const tap = async (at: Locator) => {
+      await hand.tap(await pressPoint(at));
+    };
+    const opened = page.waitForEvent("popup", { timeout: 5000 });
+    await tap(inPlan(page, "the notes"));
+    await opened;
+    await expect(composer(page)).toHaveCount(0);
+
+    await tap(page.getByRole("button", { name: "Edit", exact: true }).first());
+    await expect(page.getByRole("dialog", { name: "Edit comment" })).toBeVisible();
+  });
+}
+
+for (const view of VIEWS) {
   test(`a tap on the plan that closes the outline does nothing else, in ${view}`, async ({
     daemon,
     page,
@@ -508,6 +729,10 @@ for (const view of VIEWS) {
     await expect(list).toHaveCount(0);
     await cancel.tap();
     await expect(cancel).toHaveCount(0);
+
+    const before = await scrolled(page);
+    await surface.tap(beside);
+    await expect.poll(() => scrolled(page)).not.toBe(before);
   });
 }
 
@@ -551,3 +776,25 @@ test("Enter opens a link in the plan after a scroll under the outline and Escape
   await page.keyboard.press("Enter");
   await opened;
 });
+
+const OTHER_DEVICES = {
+  "an ordinary iPhone": { screen: { width: 402, height: 874 }, viewport: CLOSED },
+  "an iPad": { screen: { width: 820, height: 1180 }, viewport: OPEN_SIDEWAYS },
+};
+for (const [device, sizes] of Object.entries(OTHER_DEVICES)) {
+  test.describe(device, () => {
+    test.use(sizes);
+
+    test("the page is not marked as a Duo's, and a tap on a line comments on it", async ({
+      daemon,
+      page,
+    }) => {
+      await openPlan(daemon, page);
+      await expect(page.locator("html")).not.toHaveAttribute("data-duo");
+      await showPreview(page);
+      await expect(readingLine(page)).toHaveCount(0);
+      await sectionHeading(page, 1).tap();
+      await expect(composer(page)).toContainText("Line 3");
+    });
+  });
+}
