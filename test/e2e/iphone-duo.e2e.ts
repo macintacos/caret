@@ -8,7 +8,8 @@ import type { Page } from "@playwright/test";
 
 import { commentTally } from "@test/e2e/support/chrome.ts";
 import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
-import { PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
+import { PLAN_PREVIEW, PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
+import { finger } from "@test/e2e/support/touch.ts";
 import { DUO_SCREEN, DUO_WIDE_PX } from "@ui/src/lib/layout.ts";
 import { APPROVE_VARIANTS } from "@/adapters/opencode/approve.ts";
 
@@ -64,11 +65,19 @@ async function openCommentedPlan(daemon: Daemon, page: Page, count: number): Pro
   await waitPastSafeModeGrace(page);
 }
 
+const showPreview = async (page: Page) => {
+  await page.getByRole("button", { name: "Source" }).tap();
+  await expect(page.locator(PLAN_PREVIEW)).toBeVisible();
+};
+
 const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
 const requestChanges = (page: Page) => page.getByRole("button", { name: /^Request changes/ });
 const moreActions = (page: Page) => page.getByRole("button", { name: /^More actions/ });
 const outlineKey = (page: Page) =>
   page.locator(".plan-header").getByRole("button", { name: "Outline" });
+const composer = (page: Page) => page.getByRole("dialog", { name: "Add a comment" });
+
+const VIEWS = ["preview", "source"] as const;
 
 for (const [pose, size] of Object.entries(POSES)) {
   test(`the decision stands at the foot of the screen, ${pose}`, async ({ daemon, page }) => {
@@ -364,4 +373,83 @@ test("open, nothing to press lies under the home bar", async ({ daemon, page }) 
       )
       .toEqual([]);
   }
+});
+
+for (const view of VIEWS) {
+  test(`a tap on the plan that closes the outline does nothing else, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openPlan(daemon, page);
+    await page.setViewportSize(OPEN);
+    if (view === "preview") await showPreview(page);
+    const list = page.getByRole("listbox");
+    const surface = page.locator(PLAN_SURFACE);
+    const size = (await surface.boundingBox())!;
+    // Clear of the float, which drops from the plan's start.
+    const beside = { position: { x: size.width - 40, y: size.height - 200 } };
+
+    await outlineKey(page).tap();
+    await expect(list).toBeVisible();
+    await surface.tap(beside);
+    await expect(list).toHaveCount(0);
+    await expect(composer(page)).toHaveCount(0);
+
+    // The key closes it without opening it again.
+    await outlineKey(page).tap();
+    await expect(list).toBeVisible();
+    await outlineKey(page).tap();
+    await expect(list).toHaveCount(0);
+
+    // Another control does its own job on the first tap.
+    await outlineKey(page).tap();
+    await expect(list).toBeVisible();
+    await requestChanges(page).tap();
+    const cancel = page.getByRole("dialog").getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await cancel.tap();
+    await expect(cancel).toHaveCount(0);
+  });
+}
+
+/** Scroll the plan by 200px with a finger, beside an open outline. */
+async function scrollByFinger(page: Page): Promise<void> {
+  const surface = page.locator(PLAN_SURFACE);
+  const box = (await surface.boundingBox())!;
+  const from = { x: box.x + box.width - 40, y: box.y + box.height - 200 };
+  const hand = await finger(page);
+  await hand.drag(from, { x: from.x, y: from.y - 200 });
+  await expect.poll(() => surface.evaluate((el) => el.scrollTop)).toBeGreaterThan(50);
+}
+
+test("a finger scrolls the plan under the open outline", async ({ daemon, page }) => {
+  await openPlan(daemon, page);
+  await page.setViewportSize(OPEN);
+  await outlineKey(page).tap();
+  await expect(page.getByRole("listbox")).toBeVisible();
+
+  await scrollByFinger(page);
+  await expect(composer(page)).toHaveCount(0);
+});
+
+test("Enter opens a link in the plan after a scroll under the outline and Escape", async ({
+  daemon,
+  page,
+}) => {
+  const origin = new URL(daemon.url).origin;
+  await openPlan(daemon, page, PLAN.replace(PROSE, `See [the notes](${origin}/). ${PROSE}`));
+  await page.setViewportSize(OPEN);
+  await showPreview(page);
+  await outlineKey(page).tap();
+  const list = page.getByRole("listbox");
+  await expect(list).toBeVisible();
+  await scrollByFinger(page);
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+
+  await page.getByRole("link", { name: "the notes" }).focus();
+  const opened = page.waitForEvent("popup", { timeout: 5000 });
+  await page.keyboard.press("Enter");
+  await opened;
 });

@@ -1341,6 +1341,41 @@
     else filterOutline();
   }
 
+  // A tap on the plan's text closes a Duo's float and does nothing else, as a click away
+  // from the folder card does. The preview comments on the release and the source view on
+  // the click, so the press is held from both. A control in the plan, such as a comment's
+  // key, keeps its tap, and a finger that scrolls sends no click, so the float stays.
+  const PLAN_CONTROLS = "button, input, textarea, select, .cm-editor";
+  $effect(() => {
+    if (!duo) return;
+    let dismissing = false;
+    const onPlanText = (e: Event) => {
+      const path = e.composedPath();
+      return (
+        scrollEl !== undefined &&
+        path.includes(scrollEl) &&
+        !path.some((n) => n instanceof Element && n.matches(PLAN_CONTROLS))
+      );
+    };
+    const onDown = (e: PointerEvent) => {
+      dismissing = floatEl !== null && onPlanText(e);
+      if (dismissing) e.stopPropagation();
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!dismissing || !floatOpen || !onPlanText(e)) return;
+      dismissing = false;
+      floatOpen = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("pointerdown", onDown, { capture: true });
+    window.addEventListener("click", onClick, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onDown, { capture: true });
+      window.removeEventListener("click", onClick, { capture: true });
+    };
+  });
+
   // Handed up by the column, which owns its filter.
   let openColumnFilter: (() => void) | undefined;
   let outlineEl = $state<HTMLElement | undefined>();
