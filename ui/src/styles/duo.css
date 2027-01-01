@@ -135,3 +135,11 @@
     display: none;
   }
 }
+
+/* The comments list opens above the tally that opens it. */
+@media (min-width: 640px) {
+  :root[data-duo] .comment-navigator {
+    right: auto;
+    left: 0.7rem;
+  }
+}

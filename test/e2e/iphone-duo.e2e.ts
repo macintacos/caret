@@ -261,6 +261,23 @@ test("closed, a long comment tally still stands clear of the verdicts", async ({
   expect(firstKey.x - (tally.x + tally.width)).toBeGreaterThanOrEqual(8);
 });
 
+test("open, the comments list opens above the tally that opens it", async ({ daemon, page }) => {
+  await openCommentedPlan(daemon, page, 2);
+  for (const size of [OPEN, OPEN_SIDEWAYS]) {
+    await page.setViewportSize(size);
+    await commentTally(page).tap();
+    const list = page.locator("#comment-navigator");
+    await expect(list).toBeVisible();
+    const box = (await list.boundingBox())!;
+    const tally = (await commentTally(page).boundingBox())!;
+    expect(box.x).toBeGreaterThan(0);
+    expect(box.x).toBeLessThanOrEqual(tally.x + tally.width / 2);
+    expect(box.x + box.width).toBeGreaterThan(tally.x + tally.width);
+    await page.getByRole("button", { name: "Close comments" }).tap();
+    await expect(list).toHaveCount(0);
+  }
+});
+
 test("open, nothing to press lies under the home bar", async ({ daemon, page }) => {
   await openPlan(daemon, page);
   const cdp = await page.context().newCDPSession(page);
