@@ -65,7 +65,7 @@ function nearestScrollParent(el: HTMLElement): HTMLElement | undefined {
 // neutralizes animations and transitions, but scroll position is a JS property no
 // stylesheet can drive from here, so every scroll in this file reads this directly
 // to fall back to an instant move under the preference.
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 

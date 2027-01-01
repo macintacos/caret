@@ -7,6 +7,7 @@ import {
   createCurrentLine,
   type DrawnLine,
 } from "$lib/currentLine.ts";
+import { FOLLOW_ANIM_MS, SCROLL_ANIM_MS, scrollTweenTop } from "$lib/diffview/scroll.ts";
 import { midOf, nearestSpan, type PlanLines, type Span } from "$lib/planLines.ts";
 import { readingLineAt, scrollToRead } from "$lib/readingLine.ts";
 
@@ -83,6 +84,7 @@ function mountLine(frameMs = FRAME_MS) {
 
   const lines = planLines(spans, scroller);
   const landed: number[] = [];
+  const commented: number[] = [];
   const host: { -readonly [K in keyof CurrentLineHost]: CurrentLineHost[K] } = {
     scroller,
     content,
@@ -90,10 +92,12 @@ function mountLine(frameMs = FRAME_MS) {
     point: null,
     commentFocused: false,
     composing: false,
+    covered: () => false,
     onLand(p) {
       host.point = p;
       landed.push(p.line);
     },
+    onComment: () => commented.push(host.point?.line ?? 0),
   };
 
   const { clock, pass } = handClock(frameMs);
@@ -122,6 +126,7 @@ function mountLine(frameMs = FRAME_MS) {
     host,
     line,
     landed,
+    commented,
     pass,
     scroll,
     scrollEnd: () => scroller.dispatchEvent(new Event("scrollend")),
@@ -172,6 +177,39 @@ describe("a scroll", () => {
 });
 
 describe("a scroll while the line cursor is on a comment", () => {
+  test("lands no line when the page made it, whatever a finger did before", () => {
+    const { host, line, press, drag, lift, pass, scroll, scrollEnd, landed } = mountLine();
+    press();
+    drag();
+    scroll(300);
+    lift();
+    host.point = { line: 30, column: 0 };
+    line.followPoint();
+    pass(1000);
+    press();
+    lift();
+    pass(1000);
+    host.commentFocused = true;
+    landed.length = 0;
+    scroll(900);
+    scrollEnd();
+    expect(landed).toEqual([]);
+  });
+
+  test("rests the band on the line its key comments on, in a new layout too", () => {
+    const { host, line, scroll, scrollEnd, landed, commented, bandY } = mountLine();
+    host.commentFocused = true;
+    landed.length = 0;
+    scroll(scrollFor(40) + 9);
+    scrollEnd();
+    expect(bandY()).toBe(midOf(spans[39]!));
+    line.place();
+    expect(bandY()).toBe(midOf(spans[39]!));
+    expect(landed).toEqual([]);
+    line.comment();
+    expect(commented).toEqual([40]);
+  });
+
   test("lands the line when a finger made it", () => {
     const { host, press, drag, lift, scroll, scrollEnd, landed } = mountLine();
     host.commentFocused = true;
@@ -183,6 +221,159 @@ describe("a scroll while the line cursor is on a comment", () => {
     scroll(scrollFor(40));
     scrollEnd();
     expect(landed).toEqual([40]);
+  });
+});
+
+describe("a finger that stops a glide", () => {
+  /** A glide from line 1 to line 40 that a finger stopped on its way. */
+  const stopGlide = () => {
+    const plan = mountLine();
+    plan.pass(200);
+    plan.host.point = { line: 40, column: 0 };
+    plan.line.followPoint();
+    plan.pass(60);
+    plan.landed.length = 0;
+    plan.press();
+    return plan;
+  };
+
+  test("lands the line at the reading position when it lifts", () => {
+    const { lift, landed, current, commented } = stopGlide();
+    lift();
+    expect(landed).toEqual([current()]);
+    expect(current()).toBeLessThan(40);
+    expect(commented).toEqual([]);
+  });
+
+  test("lands it there when the glide's last scroll is told late and has no end", () => {
+    const { host, lift, pass, scroll, landed, current } = stopGlide();
+    scroll(host.scroller.scrollTop);
+    lift();
+    pass(500);
+    expect(landed).toEqual([current()]);
+  });
+});
+
+describe("a glide", () => {
+  /** Every stop is 40 ms after the last, from a frame on. */
+  const stopsTo = (line: number, duration: number) =>
+    [40, 80, 120, 160, 200, 240].map((elapsed) =>
+      scrollTweenTop({ from: 0, to: scrollFor(line), elapsed, duration }),
+    );
+
+  for (const [move, duration] of [
+    ["jump", SCROLL_ANIM_MS],
+    ["key's step", FOLLOW_ANIM_MS],
+  ] as const) {
+    test(`after a ${move} takes the plan's own curve and ${duration} ms`, () => {
+      const { host, line, pass } = mountLine(40);
+      host.point = { line: 40, column: 0 };
+      if (move === "jump") line.followPoint();
+      else line.follow();
+      const tops = stopsTo(40, duration).map(() => {
+        pass(40);
+        return host.scroller.scrollTop;
+      });
+      for (const [i, top] of stopsTo(40, duration).entries()) expect(tops[i]).toBeCloseTo(top, 0);
+    });
+  }
+});
+
+test("a held key moves the plan at an even pace", () => {
+  const { host, line, pass } = mountLine();
+  const tops: number[] = [];
+  for (let ms = 0; ms < 1000; ms++) {
+    if (ms % 33 === 0) {
+      host.point = { line: 20 + ms / 33, column: 0 };
+      line.follow();
+    }
+    pass(1);
+    if (host.scroller.scrollTop !== tops.at(-1)) tops.push(host.scroller.scrollTop);
+  }
+  // The first moves only bring the plan up to speed.
+  const moves = tops.map((top, i) => top - (tops[i - 1] ?? 0)).slice(20);
+  expect(Math.max(...moves) / Math.min(...moves)).toBeLessThan(1.6);
+});
+
+describe("a tap", () => {
+  test("within 100 ms of a move only stops the plan", () => {
+    const { scroll, scrollEnd, press, lift, pass, commented, screenY } = mountLine();
+    scroll(scrollFor(40));
+    scrollEnd();
+    for (const [wait, comments] of [
+      [99, 0],
+      [1, 1],
+    ] as const) {
+      pass(wait);
+      press(screenY(40));
+      lift(screenY(40));
+      expect(commented).toHaveLength(comments);
+    }
+  });
+
+  for (const [where, other] of [
+    ["above", 39],
+    ["below", 41],
+  ] as const) {
+    test(`on the line ${where} brings that line to the reading position`, () => {
+      const { scroll, scrollEnd, press, lift, pass, commented, current, screenY } = mountLine();
+      scroll(scrollFor(40));
+      scrollEnd();
+      pass(200);
+      press(screenY(other));
+      lift(screenY(other));
+      pass(1000);
+      expect(current()).toBe(other);
+      expect(commented).toEqual([]);
+    });
+  }
+
+  test("in the gap beside the current line comments on it", () => {
+    const { press, lift, pass, commented, screenY } = mountLine();
+    pass(200);
+    press(screenY(1) - ROW);
+    lift(screenY(1) - ROW);
+    expect(commented).toEqual([1]);
+  });
+
+  // Lines with room between them: table rows, whose text is shorter than the row, and a comment's
+  // card, which parts two lines.
+  const TABLE = [0, 36, 72].map((top) => ({ top: top + 7, bottom: top + 29 }));
+  const CARD = [0, 200].map((top) => ({ top, bottom: top + ROW }));
+  for (const [where, boxes, from, clientY, landedOn, comments] of [
+    ["just inside the table row below goes there", TABLE, 1, 39, 2, 0],
+    ["just inside the table row above goes there", TABLE, 3, 69, 2, 0],
+    ["at the foot of its own table row comments", TABLE, 2, 69, 2, 1],
+    ["at the head of its own table row comments", TABLE, 2, 39, 2, 1],
+    ["in the space above a card comments", CARD, 1, 40, 1, 1],
+    ["far into the space above a card doesn't comment", CARD, 1, 60, 1, 0],
+    ["in the space below a card comments", CARD, 2, 185, 2, 1],
+    ["in the space below the last line comments", TABLE, 3, 120, 3, 1],
+  ] as const) {
+    test(where, () => {
+      const { host, line, press, lift, pass, commented, landed } = mountLine();
+      host.measureLines = () => planLines([...boxes], host.scroller);
+      host.point = { line: from, column: 0 };
+      line.place();
+      pass(200);
+      const y = clientY - host.scroller.scrollTop;
+      press(y);
+      lift(y);
+      pass(1000);
+      expect(landed.at(-1)).toBe(landedOn);
+      expect(commented).toHaveLength(comments);
+    });
+  }
+
+  test("on a line further off brings that line to the reading position", () => {
+    const { press, lift, pass, landed, commented, current, screenY } = mountLine();
+    pass(200);
+    press(screenY(12));
+    lift(screenY(12));
+    pass(1000);
+    expect(landed.at(-1)).toBe(12);
+    expect(current()).toBe(12);
+    expect(commented).toEqual([]);
   });
 });
 

@@ -1,18 +1,29 @@
-// The plan's current line on an iPhone Duo, as the plan scrolls under it: when it settles on
-// a line. What it moves every frame it hands to `draw`, and the line cursor hears only of a
-// line at rest.
+// The plan's current line on an iPhone Duo, as the plan scrolls under it and fingers move it:
+// when it settles on a line, when it glides to one, and what a tap or a hold does. What it
+// moves every frame it hands to `draw`, and the line cursor hears only of a line at rest.
 // ReadingLine.svelte draws it, readingLine.ts has its arithmetic.
 
-import { SCROLL_TAKEOVER_SLOP } from "$lib/diffview/scroll.ts";
+import {
+  FOLLOW_ANIM_MS,
+  prefersReducedMotion,
+  SCROLL_ANIM_MS,
+  SCROLL_TAKEOVER_SLOP,
+  scrollTweenTop,
+} from "$lib/diffview/scroll.ts";
 import { midOf, type PlanLines, type Span } from "$lib/planLines.ts";
 import type { TextPoint } from "$lib/planSourceMap.ts";
+import { type PlanTouch, watchPlanTouch } from "$lib/planTouch.ts";
 import { pageExtent, type ReadingPage, readingLineAt, scrollToRead } from "$lib/readingLine.ts";
 import { type Schedule, schedule } from "$lib/schedule.ts";
 
+/** How far into the gap beside the line a tap still counts as on it. */
+const NEAR_PX = 22;
 /** How far down the plan the reading position rests. */
 const READING_AT = 0.4;
 /** Longer than Safari waits between the last scroll and its `scrollend`. */
 const SCROLL_END_LATE_MS = 500;
+/** The plan looks still once it has not moved for this long. */
+const STILL_MS = 100;
 
 /** What the line stands on and tells. Read live, so a component can hand over its props. */
 export interface CurrentLineHost {
@@ -27,7 +38,11 @@ export interface CurrentLineHost {
   readonly commentFocused: boolean;
   /** A comment is being written, so the line waits for it. */
   readonly composing: boolean;
+  /** Whether a tap belongs to something over the plan. */
+  readonly covered: () => boolean;
   readonly onLand: (p: TextPoint) => void;
+  /** Comments on the line. */
+  readonly onComment: () => void;
 }
 
 /** The line as it is to be drawn. */
@@ -71,6 +86,13 @@ export interface CurrentLine {
   listen(): () => void;
   /** Measures a new layout, and puts the line back at the reading position in it. */
   place(): void;
+  /** Goes where a key, a search or the outline moved the line cursor, or back to the line
+   * that a comment held until it closed. */
+  followPoint(): void;
+  /** `followPoint` for a key that steps, whose glide is the cursor follow's shorter one. */
+  follow(): void;
+  /** Comments on the line. */
+  comment(): void;
 }
 
 export function createCurrentLine(
@@ -86,6 +108,14 @@ export function createCurrentLine(
 
   /** The line's middle, which lies between two lines while the plan moves. */
   let y = 0;
+  /** The point the line last came to rest on, here or by the line cursor's own move. */
+  let landed: TextPoint | null = null;
+  /** Where a glide is bringing the line. */
+  let aim: TextPoint | null = null;
+  /** Ends the animation under way; null with none. */
+  let endMotion: (() => void) | null = null;
+  /** When the animation under way last drew. */
+  let drawnAt = 0;
   let touching = false;
   /** What made a scroll whose line has yet to be picked. */
   let unsettled: "finger" | "page" | null = null;
@@ -95,6 +125,15 @@ export function createCurrentLine(
   let written = Number.NaN;
   /** Stands in for a `scrollend` that came before the last scroll. */
   let cancelScrollEnd = () => {};
+  /** Where the plan last moved to, and when. */
+  let moved = { at: 0, top: 0 };
+  /** A comment held the line when `followPoint` last ran. */
+  let waited = false;
+
+  const samePoint = (a: TextPoint | null, b: TextPoint | null) =>
+    a?.line === b?.line && a?.column === b?.column;
+  const contentY = (clientY: number) =>
+    clientY - host.scroller.getBoundingClientRect().top + host.scroller.scrollTop;
 
   function measure(): void {
     lines = host.measureLines();
@@ -122,6 +161,31 @@ export function createCurrentLine(
     written = host.scroller.scrollTop;
   }
 
+  function stopMotion(): void {
+    endMotion?.();
+    endMotion = null;
+    aim = null;
+  }
+
+  /** Calls `step` every frame, with the ms since `start`, until it returns false or something
+   * else scrolls the plan. */
+  function animate(step: (elapsed: number) => boolean, start = clock.now()): void {
+    drawnAt = start;
+    written = host.scroller.scrollTop;
+    const frame = (now: number) => {
+      if (Math.abs(host.scroller.scrollTop - written) > SCROLL_TAKEOVER_SLOP) {
+        stopMotion();
+        onScroll();
+        return;
+      }
+      endMotion = clock.nextFrame(frame);
+      const more = step(Math.max(0, now - start));
+      drawnAt = now;
+      if (!more) stopMotion();
+    };
+    endMotion = clock.nextFrame(frame);
+  }
+
   /** Draws the line at rest on `line`. */
   function rest(line: Span): void {
     y = midOf(line);
@@ -132,8 +196,41 @@ export function createCurrentLine(
   function land(line: Span): void {
     unsettled = null;
     rest(line);
-    const p = lines?.startOf(line);
-    if (p) host.onLand(p);
+    const p = lines?.startOf(line) ?? null;
+    if (!p) return;
+    landed = p;
+    host.onLand(p);
+  }
+
+  /** Brings `line` to the reading position, the plan moving under the band. */
+  function goTo(line: Span, duration = SCROLL_ANIM_MS): void {
+    // A held key redirects a glide between two frames. Time counted from then would leave out
+    // what had passed of the frame, and the plan would move in pulses.
+    const start = endMotion === null ? clock.now() : drawnAt;
+    stopMotion();
+    unsettled = null;
+    const to = scrollToRead(midOf(line), page);
+    const from = host.scroller.scrollTop;
+    const finish = () => {
+      scrollTo(to);
+      land(line);
+    };
+    if (Math.abs(to - from) < 1 || prefersReducedMotion()) {
+      finish();
+      return;
+    }
+
+    aim = lines?.startOf(line) ?? null;
+    animate((elapsed) => {
+      if (elapsed >= duration) {
+        finish();
+        return false;
+      }
+      scrollTo(scrollTweenTop({ from, to, elapsed, duration }));
+      y = readingLineAt(host.scroller.scrollTop, page);
+      draw();
+      return true;
+    }, start);
   }
 
   /** The line nearest the reading position, or the first one in view below it when a tall
@@ -150,12 +247,14 @@ export function createCurrentLine(
   /** Rests on the line nearest the reading position. The line cursor stays on a comment that
    * the page scrolled to. */
   function settle(): void {
-    if (unsettled === null || scrolling || touching || host.composing) return;
+    if (unsettled === null || scrolling || touching || host.composing || endMotion !== null) return;
     const line = nearestInView();
     if (!line) return;
     if (host.commentFocused && unsettled === "page") rest(line);
     else land(line);
   }
+
+  const justMoved = () => clock.now() - moved.at < STILL_MS;
 
   function onScrollEnd(): void {
     cancelScrollEnd();
@@ -165,10 +264,11 @@ export function createCurrentLine(
 
   function onScroll(): void {
     const top = host.scroller.scrollTop;
+    if (top !== moved.top) moved = { at: clock.now(), top };
     scrolling = true;
     cancelScrollEnd();
     cancelScrollEnd = clock.later(onScrollEnd, SCROLL_END_LATE_MS);
-    if (host.composing) return;
+    if (endMotion !== null || host.composing) return;
     if (Math.abs(top - written) <= SCROLL_TAKEOVER_SLOP) return;
     written = Number.NaN;
     // A fold's own scroll, which the new layout puts right.
@@ -178,8 +278,50 @@ export function createCurrentLine(
     draw();
   }
 
+  /** Whether a press at content height `at`, nearest `pressedLine`, is on the current line or
+   * in the gap beside it. */
+  function onCurrent(at: number, pressedLine: Span): boolean {
+    const current = lines?.at(y);
+    if (!current || midOf(pressedLine) !== midOf(current)) return false;
+    return at >= current.top - NEAR_PX && at <= current.bottom + NEAR_PX;
+  }
+
+  function comment(): void {
+    const line = (aim && lines?.of(aim)) ?? lines?.at(y);
+    stopMotion();
+    if (line) land(line);
+    host.onComment();
+  }
+
   function listen(): () => void {
     const { scroller } = host;
+    const gestures: PlanTouch = {
+      land() {
+        const moving = endMotion !== null || justMoved();
+        // The glide's own line is not the one it stops on.
+        if (endMotion !== null) unsettled = "finger";
+        stopMotion();
+        const line = !moving && unsettled !== null ? nearestInView() : null;
+        if (line) land(line);
+        return moving;
+      },
+      tap(clientY) {
+        if (host.covered() || host.composing) return false;
+        const line = lines?.pressed(clientY);
+        if (!line) return false;
+        if (onCurrent(contentY(clientY), line)) {
+          comment();
+          return true;
+        }
+        goTo(line);
+        return false;
+      },
+      hold() {},
+      holdMove() {},
+      holdEnd() {},
+    };
+    const release = watchPlanTouch(scroller, gestures, clock.later);
+
     const onTouch = (event: TouchEvent) => {
       touching = event.touches.length > 0;
       settle();
@@ -193,6 +335,8 @@ export function createCurrentLine(
     for (const type of touches)
       window.addEventListener(type, onTouch, { ...passive, capture: true });
     return () => {
+      release();
+      stopMotion();
       cancelScrollEnd();
       delete scroller.dataset.reading;
       scroller.removeEventListener("scroll", onScroll);
@@ -202,6 +346,7 @@ export function createCurrentLine(
   }
 
   function place(): void {
+    const gliding = aim;
     const resized = host.content.offsetWidth !== width || host.scroller.clientHeight !== height;
     measure();
     if (host.composing || lines === null) return;
@@ -213,17 +358,43 @@ export function createCurrentLine(
       else draw();
       return;
     }
-    const at = host.point;
+    const at = gliding ?? host.point;
     const line = at ? lines.of(at) : lines.at(readingLineAt(host.scroller.scrollTop, page));
     if (!line) return;
+    if (gliding) {
+      goTo(line);
+      return;
+    }
     unsettled = null;
     scrollTo(scrollToRead(midOf(line), page));
-    if (at === null) land(line);
-    else rest(line);
+    if (at === null) {
+      land(line);
+      return;
+    }
+    landed = at;
+    rest(line);
   }
+
+  function followPoint(duration = SCROLL_ANIM_MS): void {
+    const { point, composing } = host;
+    const closed = waited && !composing;
+    waited = composing;
+    if (composing || host.commentFocused || lines === null) return;
+    if (point === null) place();
+    else if (closed || !samePoint(point, landed)) {
+      const line = lines.of(point);
+      landed = point;
+      if (line) goTo(line, duration);
+    }
+  }
+
+  const follow = () => followPoint(FOLLOW_ANIM_MS);
 
   return {
     listen,
     place,
+    followPoint,
+    follow,
+    comment,
   };
 }
