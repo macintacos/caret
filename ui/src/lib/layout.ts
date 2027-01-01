@@ -50,3 +50,7 @@ export const MIN_APP_WIDTH_PX = 320;
 export const PHONE_WIDTH_PX = 480;
 export const TIGHT_WIDTH_PX = 640;
 export const NARROW_WIDTH_PX = 960;
+
+/** An iPhone Duo's screen, in CSS px. Safari gives the outer screen's size in every pose,
+ * closed or open, and no other device has one this size. */
+export const DUO_SCREEN = { width: 466, height: 678 } as const;

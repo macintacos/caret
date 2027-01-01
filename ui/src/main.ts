@@ -4,6 +4,7 @@ import App from "@/App.svelte";
 import "@/app.css";
 import { appearance } from "@/state/appearance.svelte.ts";
 import { migrateLegacyTheme } from "$lib/appearance.ts";
+import { markDuo } from "$lib/duo.ts";
 import { startLogBridge, uiLog } from "$lib/log.ts";
 import { applyPreviewDefault } from "$lib/previewDefault.ts";
 
@@ -19,6 +20,8 @@ applyPreviewDefault(() => localStorage);
 // transition from. boot() re-seeds from storage first, so the migration above
 // lands even though the import that constructed the module ran before it.
 appearance.boot();
+
+markDuo();
 
 // Mark the browser tab in dev so it's distinguishable from an installed build.
 // `import.meta.env.DEV` is true only under `vite` (mise run dev); the embedded
