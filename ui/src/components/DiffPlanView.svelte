@@ -271,6 +271,9 @@
      * view ignores it. A call before the view paints is a bounded-retry no-op; on the
      * plan preview it scrolls to the line's item in its comment slot. */
     onExposeReveal?: (reveal: (line: number, side?: DiffSide) => void) => void;
+    /** Hand the host the action that starts a selection at the current line, on a Duo off
+     * compare; undefined elsewhere, where a drag or a key starts one. */
+    onExposeSelectLines?: (selectLines: (() => void) | undefined) => void;
     /** Hand the host a revealComment action once on mount: it puts the cursor on the
      * comment's or draft's stop, expands a comment's card, and reveals its line.
      * Single-version only. */
@@ -318,6 +321,7 @@
     pendingText = "",
     scratches = [],
     onExposeReveal,
+    onExposeSelectLines,
     onExposeRevealComment,
     onCompareChange,
     themeId,
@@ -2438,6 +2442,11 @@
     keyboardStore.visualAnchor = null;
     toggleSelection();
   }
+  $effect(() => {
+    const start = duo && runs("readingLine") ? selectLines : undefined;
+    untrack(() => onExposeSelectLines)?.(start);
+    return () => untrack(() => onExposeSelectLines)?.(undefined);
+  });
 
   function previewRowAt(y: number): TextPoint | null {
     const geometry = previewGeometry();

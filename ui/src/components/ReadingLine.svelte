@@ -1,8 +1,8 @@
 <script lang="ts">
   // The plan's current line on an iPhone Duo. A swipe scrolls the plan under it, and it
   // keeps its height on screen; a tap on it comments, a tap elsewhere brings that line to
-  // it, and a hold starts a selection that it ends. currentLine.ts decides all of that; what
-  // moves every frame is written straight to the elements here.
+  // it, and a hold or the `…` menu starts a selection that it ends. currentLine.ts decides
+  // all of that; what moves every frame is written straight to the elements here.
   import { untrack } from "svelte";
 
   import { Button } from "$lib/components/ui/button/index.js";

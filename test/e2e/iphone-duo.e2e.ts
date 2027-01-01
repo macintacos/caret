@@ -738,6 +738,36 @@ for (const view of VIEWS) {
     await expect(composer(page)).toContainText("Line 3");
   });
 
+  test(`a tap on the next line moves the line, or the selection's end, there, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const items = Array.from({ length: 40 }, (_, i) => `- Item ${i + 1}`);
+    await openIn(view, daemon, page, `# Plan\n\n${items.join("\n")}\n`);
+    const item = (n: number) => inPlan(page, new RegExp(`^(- )?Item ${n}$`));
+    const hand = await finger(page);
+    const tap = async (n: number) => {
+      await hand.tap(await pressPoint(item(n)));
+    };
+    const moveTo = async (n: number) => {
+      await tap(n);
+      await expect.poll(() => lineOffBy(page, item(n))).toBeLessThan(8);
+      await expect(composer(page)).toHaveCount(0);
+      await pastScrollSettle(page);
+    };
+    for (const n of [12, 13, 12]) await moveTo(n);
+
+    await moreActions(page).tap();
+    await page.getByRole("menuitem", { name: "Select lines" }).tap();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await moveTo(16);
+    await expect(selection(page)).toContainText("5 lines");
+    await moveTo(14);
+    await expect(selection(page)).toContainText("3 lines");
+    await tap(14);
+    await expect(composer(page)).toContainText(/Lines 14\D16/);
+  });
+
   for (const [gesture, steps] of Object.entries({ swipe: 16, flick: 3 })) {
     test(`a ${gesture} scrolls the plan under the line and comments on nothing, in ${view}`, async ({
       daemon,
@@ -812,6 +842,65 @@ for (const view of VIEWS) {
     await expect(selection(page)).toBeVisible();
     await hand.up();
     await expect.poll(() => selectable(held)).toBe(true);
+  });
+
+  test(`the menu starts a selection that a swipe grows, in ${view}`, async ({ daemon, page }) => {
+    await openIn(view, daemon, page);
+    await moreActions(page).tap();
+    await page.getByRole("menuitem", { name: "Select lines" }).tap();
+    await expect(selection(page)).toContainText("1 line");
+    // The menu leaves before a finger can reach the plan.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+    const at = { x: plan.x + plan.width / 2, y: plan.y + plan.height * 0.7 };
+    const hand = await finger(page);
+    await hand.down(at);
+    await hand.slide({ x: at.x, y: at.y - 120 });
+    await hand.up();
+    await expect(selection(page)).toContainText(/([2-9]|\d\d) lines/);
+  });
+
+  test(`a code block's keys pass under the selection's Comment key, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const code = "## Code\n\n```ts\nconst kept = plans.get(id);\nreturn kept;\n```\n";
+    await openIn(view, daemon, page, PLAN.replace("## Section 5", `${code}\n## Section 5`));
+    await moreActions(page).tap();
+    await page.getByRole("menuitem", { name: "Select lines" }).tap();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    const comment = selection(page).getByRole("button", { name: "Comment" });
+    const copy = page.getByRole("button", { name: /^Copy code from line/ });
+
+    const gap = async () =>
+      middle((await copy.boundingBox())!) - middle((await comment.boundingBox())!);
+    // Long lines put the keys off to the side in the source view.
+    await expect(async () => {
+      const left = (await copy.boundingBox())!.x - (await comment.boundingBox())!.x;
+      await page
+        .locator(PLAN_SURFACE)
+        .evaluate((el, by) => el.scrollBy({ ...by, behavior: "instant" }), {
+          left,
+          top: await gap(),
+        });
+      expect(Math.abs(await untilStill(gap))).toBeLessThan(2);
+    }).toPass();
+    const over = (await comment.boundingBox())!;
+    const under = (await copy.boundingBox())!;
+    expect(under.x).toBeLessThan(over.x + over.width);
+    expect(under.x + under.width).toBeGreaterThan(over.x);
+
+    const missed = await comment.evaluate((key) => {
+      const { left, top, width, height } = key.getBoundingClientRect();
+      const parts = [0.1, 0.3, 0.5, 0.7, 0.9];
+      return parts
+        .flatMap((x) => parts.map((y) => [x, y] as const))
+        .filter(
+          ([x, y]) => !key.contains(document.elementFromPoint(left + width * x, top + height * y)),
+        );
+    });
+    expect(missed).toEqual([]);
   });
 
   test(`the first and last lines of a plan can be reached, in ${view}`, async ({
@@ -1106,6 +1195,26 @@ for (const [lines, pose] of [
   });
 }
 
+test("every entry of the menu starts its words at the same place", async ({ daemon, page }) => {
+  await openIn("source", daemon, page);
+  await moreActions(page).tap();
+  const startOf = (name: string) =>
+    page
+      .getByRole("menuitem", { name })
+      .first()
+      .evaluate((item, name) => {
+        const walk = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        while (!walk.nextNode()?.textContent?.includes(name));
+        const text = document.createRange();
+        text.selectNodeContents(walk.currentNode);
+        return text.getBoundingClientRect().left;
+      }, name);
+  await untilStill(() => startOf("Reject"));
+  const reject = await startOf("Reject");
+  expect(await startOf("Approve")).toBeCloseTo(reject, 0);
+  expect(await startOf("Select lines")).toBeCloseTo(reject, 0);
+});
+
 test("the selection's keys fit a finger and show a keyboard's focus", async ({ daemon, page }) => {
   await openIn("preview", daemon, page);
   await page.keyboard.press("Shift+V");
@@ -1120,6 +1229,25 @@ test("the selection's keys fit a finger and show a keyboard's focus", async ({ d
     const resting = await look(key);
     await key.focus();
     await expect.poll(() => look(key)).not.toBe(resting);
+  }
+});
+
+test("one line of a long paragraph is selected after each swipe", async ({ daemon, page }) => {
+  await openIn("preview", daemon, page, `# Plan\n\n${PROSE.repeat(40).trim()}\n`);
+  const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+  const from = { x: plan.x + plan.width / 2, y: plan.y + plan.height * 0.8 };
+  const hand = await finger(page);
+  for (let swipe = 0; swipe < 4; swipe++) {
+    await hand.down(from);
+    await hand.slide({ x: from.x, y: from.y - 90 });
+    await hand.up();
+    await pastScrollSettle(page);
+    await moreActions(page).tap();
+    await page.getByRole("menuitem", { name: "Select lines" }).tap();
+    await expect(selection(page)).toContainText("1 line");
+    await selection(page).getByRole("button", { name: "Cancel" }).tap();
+    await expect(selection(page)).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
   }
 });
 

@@ -54,6 +54,9 @@
     /** Reject the plan: deny with a concise "wait for the user" message and no
      * inline comments (EXC-685). Guarded for pending comments in App.svelte. */
     onReject: () => void;
+    /** Starts a selection at the plan's current line; undefined where a pointer or a key
+     * is the way to. */
+    onSelectLines?: () => void;
     /** Open the Settings modal (theme switching). Persistent chrome, like the
      * bell — reachable whether or not a review is active (EXC-730). */
     onOpenSettings: () => void;
@@ -79,6 +82,7 @@
     onApprove,
     onRequestChanges,
     onReject,
+    onSelectLines,
     onOpenSettings,
     showShortcutHints,
     updatePending = false,
@@ -162,6 +166,12 @@
         </DropdownMenu.Trigger>
         <!-- On a Duo the key stands mid-row, so the menu would reach the screen's edge. -->
         <DropdownMenu.Content align="end" collisionPadding={onDuo() ? 8 : 0}>
+          {#if onSelectLines}
+            <DropdownMenu.Item class="overflow-select" onSelect={onSelectLines}>
+              Select lines
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+          {/if}
           <!-- CSS-hidden above --w-tight, where the inline Approve control shows
                these instead. The remembered/default variant leads. -->
           {#each variants as v (v.id)}
@@ -397,6 +407,10 @@
   .v-note {
     color: var(--ink-faint);
     font-size: var(--text-xs);
+  }
+  /* No icon fits it, so its words start past the room the other rows' icon and gap take. */
+  :global(.overflow-select) {
+    padding-inline-start: calc(14px + 1rem);
   }
   /* The check is a selection cue, not a bullet: visibility, not display, so
      reserving its slot never shifts the label. */
