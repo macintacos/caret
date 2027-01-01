@@ -549,6 +549,14 @@ async function awaitKeyboardReady(
   page: Page,
   press: (key: string) => Promise<void>,
 ): Promise<void> {
+  // The app rewrites `?heading=` as the reader moves, and that counts as a navigation too.
+  // A document whose keys already landed needs no second probe, and a Shift between the two
+  // keys of a `]]` would break the pair.
+  const proven = await page.evaluate(
+    () => ((window as unknown as { __keyProbe?: number }).__keyProbe ?? 0) > 0,
+  );
+  if (proven) return;
+
   // A tight loop rather than `toPass`, whose backoff climbs to a second and more
   // between attempts — far past the handover, which clears in the low hundreds of
   // milliseconds. Each attempt already costs three round trips, so the loop paces
