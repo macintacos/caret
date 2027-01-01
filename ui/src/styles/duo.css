@@ -183,3 +183,10 @@
     margin-left: 0;
   }
 }
+
+/* ----- The outline ----- */
+
+/* Closed and sideways, the outline's float is taller than the plan. */
+:root[data-duo] .outline-float {
+  max-height: min(27rem, var(--bits-popover-content-available-height));
+}

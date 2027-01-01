@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
 
 import { commentTally } from "@test/e2e/support/chrome.ts";
 import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
-import { planSurface } from "@test/e2e/support/source-view.ts";
+import { PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
 import { DUO_SCREEN, DUO_WIDE_PX } from "@ui/src/lib/layout.ts";
 import { APPROVE_VARIANTS } from "@/adapters/opencode/approve.ts";
 
@@ -67,6 +67,8 @@ async function openCommentedPlan(daemon: Daemon, page: Page, count: number): Pro
 const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
 const requestChanges = (page: Page) => page.getByRole("button", { name: /^Request changes/ });
 const moreActions = (page: Page) => page.getByRole("button", { name: /^More actions/ });
+const outlineKey = (page: Page) =>
+  page.locator(".plan-header").getByRole("button", { name: "Outline" });
 
 for (const [pose, size] of Object.entries(POSES)) {
   test(`the decision stands at the foot of the screen, ${pose}`, async ({ daemon, page }) => {
@@ -134,6 +136,31 @@ for (const [pose, size] of Object.entries(POSES)) {
         )
         .toEqual([true, true, true]);
     }
+  });
+
+  test(`a tap opens the outline and raises no keyboard, ${pose}`, async ({ daemon, page }) => {
+    await openPlan(daemon, page);
+    await page.setViewportSize(size);
+
+    if (size === OPEN_SIDEWAYS) {
+      await expect(page.getByRole("complementary", { name: "Outline" })).toBeVisible();
+    } else {
+      // The shortcut that opens the float, not the one that shows the column.
+      await expect(outlineKey(page)).toHaveAttribute("aria-keyshortcuts", "\\");
+      await outlineKey(page).tap();
+    }
+    const row = page.getByRole("option").last();
+    await expect(row).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.matches("input, textarea")))
+      .toBe(false);
+    const list = (await page.getByRole("listbox").boundingBox())!;
+    expect(list.y + list.height).toBeLessThanOrEqual(size.height);
+
+    const surface = page.locator(PLAN_SURFACE);
+    await row.scrollIntoViewIfNeeded();
+    await row.tap();
+    await expect.poll(() => surface.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   });
 }
 

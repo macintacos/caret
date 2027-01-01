@@ -1113,10 +1113,10 @@
     writeDrawerSize(drawerEdge, px);
   }
 
-  // The outline stands as a column beside the plan while the reader keeps it out, unless
-  // the window is under --w-narrow; a file docked right shares the surface beside it.
-  // Hidden or unable to stand, it drops from `\` as a float over the plan. Compare has no
-  // outline: the column folds as a mode that leaves the reader's choice alone.
+  // The outline stands as a column beside the plan while the reader keeps it out and it
+  // has room (`columnFits`); a file docked right then shares the surface beside it. Hidden
+  // or unable to stand, it drops from `\`, or a Duo's header key, as a float over the plan.
+  // Compare has no outline: the column folds as a mode that leaves the reader's choice alone.
   let outline = $state<PlanOutline>(readPlanOutline());
   let floatOpen = $state(false);
   let bodyWidth = $state(0);
@@ -1124,7 +1124,8 @@
   let columnChosen = $state(outlineWidthPref.read());
   const columnWidth = $derived(outlineWidth(columnChosen, bodyWidth, remPx()));
   const columnBounds = $derived(outlineBounds(bodyWidth, remPx()));
-  const columnShown = $derived(outlineRuns && outline === "shown" && !narrow);
+  const columnFits = $derived(!narrow);
+  const columnShown = $derived(outlineRuns && outline === "shown" && columnFits);
 
   // The column shows or hides in one update, but the bound surface width catches up a
   // frame later, so an open drawer would size for the old surface and then shift under a
@@ -1302,7 +1303,8 @@
     });
   }
 
-  // Shift+\ and the header's key show or hide the column; neither opens the float.
+  // Shift+\ and, where the column fits, the header's key show or hide it; neither opens
+  // the float.
   function toggleOutline(): void {
     setOutline(outline === "shown" ? "hidden" : "shown");
   }
@@ -1330,13 +1332,22 @@
     }
   }
 
+  // On a Duo with no room for the column, the header's key opens and closes the float. Its
+  // filter waits for a tap of its own, because focusing it raises the keyboard over the list.
+  let floatTapped = false;
+  function tapOutlineKey(): void {
+    floatTapped = !floatOpen;
+    if (floatOpen) floatOpen = false;
+    else filterOutline();
+  }
+
   // Handed up by the column, which owns its filter.
   let openColumnFilter: (() => void) | undefined;
   let outlineEl = $state<HTMLElement | undefined>();
   let outlineKey = $state<HTMLButtonElement | null>(null);
   let floatEl = $state<HTMLElement | null>(null);
   let floatAnchor = $state<HTMLElement | null>(null);
-  // Where focus stood before `\` opened the float, for Escape to hand it back.
+  // Where focus stood before the float opened, for Escape to hand it back.
   let floatReturn: HTMLElement | null = null;
   // A pick from the float hands the reviewer to the plan rather than back to the key.
   let floatPicked = false;
@@ -2950,7 +2961,7 @@
     );
     offs.push(
       shortcuts.register(
-        bind("actions.toggleOutline", { run: toggleOutline, enabled: () => outlineRuns && !narrow }),
+        bind("actions.toggleOutline", { run: toggleOutline, enabled: () => outlineRuns && columnFits }),
       ),
     );
     return () => {
@@ -3201,26 +3212,32 @@
       class:searching={keyboardStore.searchOpen}
     >
       <span class="header-bed" aria-hidden="true" bind:this={bedEl}></span>
-      {#if outlineRuns && narrow}
+      {#if outlineRuns && !columnFits && !duo}
         <span class="float-anchor" aria-hidden="true" bind:this={floatAnchor}></span>
       {:else if outlineRuns && !columnShown}
         <span class="tray header-tray" bind:this={headerWellEl}>
           <!-- Its name holds whatever the state, as ARIA's toggle pattern asks; it reports
-               the column, which is hidden while the key stands here. -->
+               the column, which is hidden while the key stands here, or the float where the
+               column doesn't fit. -->
           <Button
             variant="secondary"
             size={showShortcutHints ? "sm" : "icon-sm"}
             class="outline-key float-chip"
             bind:ref={outlineKey}
             aria-label="Outline"
-            aria-pressed="false"
-            aria-keyshortcuts={ariaKeyshortcutsFor("actions.toggleOutline")}
+            aria-pressed={columnFits ? "false" : undefined}
+            aria-expanded={columnFits ? undefined : floatOpen}
+            aria-keyshortcuts={ariaKeyshortcutsFor(
+              columnFits ? "actions.toggleOutline" : "actions.contents",
+            )}
             onkeydown={(e: KeyboardEvent) => (outlineKeySpace = e.key === " ")}
-            onclick={clickOutlineKey}
+            onclick={columnFits ? clickOutlineKey : tapOutlineKey}
           >
             <Icon name="panel-left" size={14} />
             {#if showShortcutHints}
-              <Kbd class="kbd-sm" aria-hidden="true"><KbdCap key="shift" /><KbdCap key={"\\"} /></Kbd>
+              <Kbd class="kbd-sm" aria-hidden="true"
+                >{#if columnFits}<KbdCap key="shift" />{/if}<KbdCap key={"\\"} /></Kbd
+              >
             {/if}
           </Button>
         </span>
@@ -3769,9 +3786,9 @@
   />
 {/snippet}
 
-<!-- The outline as a float, dropped from the header's start by `\` while the column is
-     hidden or under --w-narrow. It opens on its filter; Escape or a click outside closes
-     it back to where focus was, and a pick closes it into the plan. -->
+<!-- The outline as a float, dropped from the header's start while the column is hidden or
+     has no room. `\` opens it on its filter, a Duo's outline key on the list; Escape or a
+     click outside closes it back to where focus was, and a pick closes it into the plan. -->
 {#if outlineRuns && !columnShown}
   <Popover.Root bind:open={floatOpen}>
     <Popover.Content
@@ -3782,7 +3799,18 @@
       sideOffset={18}
       alignOffset={-9}
       bind:ref={floatEl}
+      onInteractOutside={(e) => {
+        // The key closes the float itself; closed on the press, its click would reopen it.
+        if (!columnFits && e.target instanceof Node && outlineKey?.contains(e.target))
+          e.preventDefault();
+      }}
       onOpenAutoFocus={(e) => {
+        if (floatTapped) {
+          floatTapped = false;
+          e.preventDefault();
+          floatEl?.focus();
+          return;
+        }
         const field = floatEl?.querySelector<HTMLInputElement>("[data-slot='command-input']");
         if (field == null) return;
         e.preventDefault();
