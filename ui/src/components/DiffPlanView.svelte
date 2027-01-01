@@ -1915,11 +1915,12 @@
   }
 
   // Closing it leaves nothing of the reader's inside: the cursor lands on the mark, and an
-  // open composer's text is kept as a draft. Either way the control ends on screen, since
-  // the key works from anywhere in the plan.
+  // open composer's text is kept as a draft. Either way, a control left off the screen
+  // scrolls the plan to the mark, since the key works from anywhere in the plan.
   function toggleDetail(): void {
     if (fold === null) return;
     const { from, markLine } = fold;
+    const stays = duo && !detailOpen && !controlOffScreen();
     sound.play("detailToggled");
     if (detailOpen) {
       if (pending && pending.endLine >= from) commenting.cancel(liveText);
@@ -1927,14 +1928,20 @@
       if ((keyboardStore.cursorLine ?? 0) >= from) landOnLine(markLine);
     }
     setDetailOpen(!detailOpen);
+    if (stays) readingLine?.keepScroll();
     flushSync();
 
-    const view = scrollEl?.getBoundingClientRect();
-    const box = scrollEl?.querySelector("[data-detail-fold]")?.getBoundingClientRect();
-    if (view && box && (box.top < view.top || box.bottom > view.bottom)) {
+    if (!stays && controlOffScreen()) {
       if (duo) landOnLine(markLine);
       jumpTo(markLine);
     }
+  }
+
+  /** Whether any of the detail's control is off the screen. */
+  function controlOffScreen(): boolean {
+    const view = scrollEl?.getBoundingClientRect();
+    const box = scrollEl?.querySelector("[data-detail-fold]")?.getBoundingClientRect();
+    return view != null && box != null && (box.top < view.top || box.bottom > view.bottom);
   }
 
   // A composer can open inside without a jump: App resumes a draft from its own dialogs.

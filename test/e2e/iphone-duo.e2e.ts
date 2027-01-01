@@ -1626,6 +1626,63 @@ for (const view of VIEWS) {
     await expect.poll(() => lineOffBy(page, sectionHeading(page, 4))).toBeLessThan(12);
   });
 
+  test(`the detail's control stays put as it opens under comments, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    // The mark's line, once the daemon has wrapped the prose above it.
+    const markLine = 38;
+    const id = await daemon.seed({ plan: FOLDED_PLAN });
+    await daemon.putDraft(id, {
+      annotations: [1, 2, 3].map((n) => ({
+        id: `ann-${n}`,
+        startLine: markLine,
+        endLine: markLine,
+        comment: "Why?",
+      })),
+    });
+    await page.goto("/");
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+    if (view === "preview") await showPreview(page);
+    await page.setViewportSize(CLOSED_SIDEWAYS);
+    await expect(readingLine(page)).toBeVisible();
+
+    const surface = page.locator(PLAN_SURFACE);
+    const control = page.locator("[data-detail-fold]");
+    const controlY = () => untilStill(async () => (await control.boundingBox())!.y);
+
+    // Once the turn's own layout has put the line back, which undoes a scroll before it.
+    await expect(async () => {
+      await surface.evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await pastScrollSettle(page);
+      await expect(control).toBeInViewport({ ratio: 1, timeout: 100 });
+    }).toPass();
+    await expect(page.locator('[data-annotation-card="ann-3"]')).toBeInViewport();
+    await expect(control).toHaveAttribute("data-detail-fold", "closed");
+    const before = await controlY();
+    await control.tap();
+    await expect(control).toHaveAttribute("data-detail-fold", "open");
+    await pastScrollSettle(page);
+    expect(Math.abs((await controlY()) - before)).toBeLessThan(8);
+
+    // Upright, where the mark and the control both fit with the comments between them: the
+    // control high on the screen, with the line inside the detail.
+    await page.setViewportSize(CLOSED);
+    await pastScrollSettle(page);
+    await control.evaluate((el, selector) => {
+      const plan = document.querySelector(selector)!;
+      plan.scrollTop += el.getBoundingClientRect().top - plan.getBoundingClientRect().top - 50;
+    }, PLAN_SURFACE);
+    await pastScrollSettle(page);
+    await control.tap();
+    await expect(control).toHaveAttribute("data-detail-fold", "closed");
+    const mark = inPlan(page, DETAIL_MARK);
+    await expect.poll(() => lineOffBy(page, mark)).toBeLessThan(12);
+    await expect(mark).toBeInViewport();
+    await expect(control).toBeInViewport();
+  });
+
   test(`a pick inside a folded detail opens it there, and closing it goes back to its mark, in ${view}`, async ({
     daemon,
     page,

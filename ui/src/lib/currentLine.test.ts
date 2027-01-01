@@ -451,6 +451,26 @@ describe("a coast", () => {
   });
 });
 
+test("a detail that opens in view leaves the plan where it is, and the line lands on the nearest line", () => {
+  const { host, line, pass, scroll, scrollEnd, landed } = mountLine();
+  // The detail starts after line 40, under comments 300px high.
+  const shown = spans.slice(0, 40);
+  const detail = spans.slice(40).map((s) => ({ top: s.top + 300, bottom: s.bottom + 300 }));
+  host.measureLines = () => planLines(shown, host.scroller);
+  line.measure();
+  scroll(900);
+  scrollEnd();
+  expect(landed.at(-1)).toBe(40);
+
+  line.keepScroll();
+  host.measureLines = () => planLines([...shown, ...detail], host.scroller);
+  line.place();
+  line.followPoint();
+  pass(1000);
+  expect(host.scroller.scrollTop).toBe(900);
+  expect(landed.at(-1)).toBe(41);
+});
+
 test("a line with under a pixel left above a tall stack of comments gives way to the next", () => {
   const { host, line, scroll, scrollEnd, landed } = mountLine();
   const boxes = [

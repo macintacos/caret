@@ -113,6 +113,9 @@ export interface CurrentLine {
   follow(): void;
   /** `followPoint` for a pick, which can be of the very line that a swipe has just left. */
   jump(): void;
+  /** Leaves the plan where it is through the layouts of a detail about to open, then settles
+   * on the nearest line in view. */
+  keepScroll(): void;
   /** Takes up a selection that started or ended. */
   followAnchor(): void;
   /** Comments on the line, or on the selection. */
@@ -383,12 +386,16 @@ export function createCurrentLine(
     settle();
   }
 
+  function awaitScrollEnd(): void {
+    cancelScrollEnd();
+    cancelScrollEnd = clock.later(onScrollEnd, SCROLL_END_LATE_MS);
+  }
+
   function onScroll(): void {
     const top = host.scroller.scrollTop;
     if (top !== moved.top) moved = { at: clock.now(), top };
     scrolling = true;
-    cancelScrollEnd();
-    cancelScrollEnd = clock.later(onScrollEnd, SCROLL_END_LATE_MS);
+    awaitScrollEnd();
     if (endMotion !== null || holding || host.composing) return;
     if (Math.abs(top - written) <= SCROLL_TAKEOVER_SLOP) return;
     written = Number.NaN;
@@ -567,6 +574,14 @@ export function createCurrentLine(
     followPoint();
   }
 
+  function keepScroll(): void {
+    stopMotion();
+    unsettled = "page";
+    landed = host.point;
+    waited = host.composing;
+    awaitScrollEnd();
+  }
+
   function followAnchor(): void {
     anchorLine = host.anchor && (lines?.of(host.anchor) ?? null);
     draw(lines?.at(y));
@@ -586,6 +601,7 @@ export function createCurrentLine(
     followPoint,
     follow,
     jump,
+    keepScroll,
     followAnchor,
     comment,
     lineTopAbove,
