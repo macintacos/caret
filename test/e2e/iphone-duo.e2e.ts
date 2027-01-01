@@ -138,6 +138,31 @@ async function goToSection(page: Page, n: number): Promise<Locator> {
   return heading;
 }
 
+/** Swipe up from `from`, then tap `target` during a coast like Safari's, which writes over every
+ * scroll until the plan can't scroll. */
+async function tapDuringCoast(page: Page, from: Locator, target: Locator): Promise<void> {
+  // A coast sends no scrollend until it stops, but each of this one's writes would.
+  await page.evaluate(() =>
+    addEventListener("scrollend", (event) => event.stopImmediatePropagation(), true),
+  );
+  const { x, y } = await pressPoint(from);
+  const hand = await finger(page);
+  // A tap that stops Chromium's own fling may never reach the page.
+  await hand.drag({ x, y }, { x, y: y - 100 });
+  const at = await pressPoint(target);
+  await page.locator(PLAN_SURFACE).evaluate((el) => {
+    let top = el.scrollTop;
+    const coast = () => {
+      if (getComputedStyle(el).overflowY === "hidden") return;
+      top += 4;
+      el.scrollTop = top;
+      requestAnimationFrame(coast);
+    };
+    coast();
+  });
+  await hand.tap(at);
+}
+
 const scrolled = (page: Page) => page.locator(PLAN_SURFACE).evaluate((el) => el.scrollTop);
 
 /** Fold or unfold through `sizes`, and check `text` stays the current line. */
@@ -946,6 +971,21 @@ for (const view of VIEWS) {
     await expect(composer(page)).toContainText(/Lines 47\D49/);
   });
 
+  test(`a coast gives way to a pick of the section it left, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    await page.setViewportSize(OPEN_SIDEWAYS);
+    const section = page.getByRole("option", { name: /^Section 4/ });
+    await section.tap();
+    const heading = sectionHeading(page, 4);
+    await expect.poll(() => lineOffBy(page, heading)).toBeLessThan(12);
+
+    await tapDuringCoast(page, heading, section);
+    await expect.poll(() => lineOffBy(page, heading)).toBeLessThan(12);
+  });
+
   test(`a comment that closes gives the line back at its reading position, in ${view}`, async ({
     daemon,
     page,
@@ -992,6 +1032,131 @@ test("the crumb walk stops at the first crumb a closed phone shows", async ({ da
   await page.keyboard.press("h");
   await expect(open).toBeVisible();
   await expect(open).toContainText("Section 4");
+});
+
+// Safari can, when the page was too busy to hear the two in turn.
+test("the line settles when a scroll is reported after its end", async ({ daemon, page }) => {
+  await openIn("preview", daemon, page);
+  await page.locator(PLAN_SURFACE).evaluate((el) => (el.scrollTop = 65));
+  await untilStill(() => scrolled(page));
+  const top = () => readingLine(page).evaluate((el) => el.getBoundingClientRect().top);
+  const settled = await untilStill(top);
+
+  await page.locator(PLAN_SURFACE).evaluate((el) => el.dispatchEvent(new Event("scroll")));
+  await expect.poll(async () => Math.abs((await top()) - settled)).toBeLessThan(1);
+});
+
+test("a tap counts as soon as the plan is still, before its scroll is reported over", async ({
+  daemon,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const hush = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener("scrollend", hush, true);
+  });
+  await openIn("preview", daemon, page);
+  const at = await pressPoint(readingLine(page));
+  // Both in the page, which times them closer than a test can.
+  await page.locator(PLAN_SURFACE).evaluate(async (el, at) => {
+    el.scrollTop = 400;
+    await new Promise((done) => setTimeout(done, 200));
+    const band = document.querySelector("[data-reading-line]")!.getBoundingClientRect();
+    const target = document.elementFromPoint(at.x, band.top + band.height / 2)!;
+    const touch = new Touch({
+      identifier: 1,
+      target,
+      clientX: at.x,
+      clientY: band.top + band.height / 2,
+    });
+    const send = (type: string, touches: Touch[]) =>
+      target.dispatchEvent(
+        new TouchEvent(type, {
+          touches,
+          changedTouches: [touch],
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+    send("touchstart", [touch]);
+    send("touchend", []);
+  }, at);
+  await expect(composer(page)).toBeVisible();
+});
+
+/** Open {@link PLAN} on an open phone with a comment on sections 2, 5 and 8, and their list. */
+async function openCommentsList(view: View, daemon: Daemon, page: Page): Promise<void> {
+  const id = await daemon.seed({ plan: PLAN });
+  await daemon.putDraft(id, {
+    annotations: [14, 47, 80].map((line) => ({
+      id: `ann-${line}`,
+      startLine: line,
+      endLine: line,
+      comment: `Why ${line}?`,
+    })),
+  });
+  await page.goto("/");
+  await planSurface(page);
+  await waitPastSafeModeGrace(page);
+  if (view === "preview") await showPreview(page);
+  await page.setViewportSize(OPEN);
+  await expect(readingLine(page)).toBeVisible();
+  await commentTally(page).tap();
+}
+
+test("a coast gives way to a comment picked from the list", async ({ daemon, page }) => {
+  await openCommentsList("preview", daemon, page);
+  const row = page.locator("#comment-navigator").getByText("Why 14?");
+  await expect(row).toBeVisible();
+
+  await tapDuringCoast(page, sectionHeading(page, 1), row);
+  const card = page.locator('[data-annotation-card="ann-14"]');
+  await expect(card).toHaveClass(/focused/);
+  await untilStill(() => scrolled(page));
+  await expect(card).toBeInViewport();
+  await expect(card).toHaveClass(/focused/);
+});
+
+for (const view of VIEWS) {
+  test(`comments picked from the list one after another each keep the focus, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openCommentsList(view, daemon, page);
+
+    for (const line of [80, 14, 47, 80]) {
+      await page.locator("#comment-navigator").getByText(`Why ${line}?`).tap();
+      const card = page.locator(`[data-annotation-card="ann-${line}"]`);
+      await expect(card).toBeInViewport();
+      await pastScrollSettle(page);
+      await expect(card).toHaveClass(/focused/);
+    }
+  });
+}
+
+test("a coast too slow to see ends", async ({ daemon, page }) => {
+  await openIn("preview", daemon, page);
+  const hand = await finger(page);
+  const from = await pressPoint(sectionHeading(page, 1));
+  await hand.down(from);
+  await hand.slide({ x: from.x, y: from.y - 60 });
+  // At rest before it lifts, so Chromium adds no coast of its own.
+  await untilStill(() => scrolled(page));
+  await hand.up();
+  // Safari's coast creeps a pixel at a time for most of a second and swallows every tap until
+  // it ends. Only a plan that can't scroll stops it.
+  const crept = await page.locator(PLAN_SURFACE).evaluate(async (el) => {
+    const from = el.scrollTop;
+    let stopped = false;
+    const watch = () => (stopped ||= getComputedStyle(el).overflowY === "hidden");
+    new MutationObserver(watch).observe(el, { attributeFilter: ["style"] });
+    for (let step = 0; step < 40 && !stopped; step++) {
+      el.scrollTop += 1;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    return el.scrollTop - from;
+  });
+  expect(crept).toBeLessThan(10);
 });
 
 for (const view of VIEWS) {

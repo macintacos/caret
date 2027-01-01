@@ -1880,9 +1880,11 @@
     latchHeading(line);
     landOnLine(line);
     jumpTo(line);
+    readingLine?.jump();
   }
 
-  /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold. */
+  /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold.
+   * On a Duo, ReadingLine makes the move. */
   function jumpTo(line: number): void {
     unfoldNow(line);
     if (duo) return;
@@ -2061,7 +2063,7 @@
     if (ref.kind === "comment") commentKeyActions.expand(ref.id);
     const stop = stops[stopIndex(stops, ref)];
     if (stop) (surface === "preview" ? previewCursor : keyboard).enterStop(stop);
-    revealLine(line);
+    scrollStill(() => revealLine(line));
   }
 
   $effect(() => {
@@ -2133,6 +2135,11 @@
   ): (...args: A) => void {
     return duo ? moveOnDuo : scroll;
   }
+  /** Runs `scroll`, on a Duo only once its plan has stopped coasting. */
+  function scrollStill(scroll: () => void): void {
+    if (readingLine) readingLine.scrollStill(scroll);
+    else scroll();
+  }
   const stepReadingLine = () => readingLine?.follow();
   const keyboard = createPlanKeyboard(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
@@ -2148,11 +2155,13 @@
     followMatch: (m) => {
       unfoldNow(m.line);
       if (surface !== "preview") {
-        if (!duo) api?.followCursorLine(m.line);
+        if (duo) readingLine?.jump();
+        else api?.followCursorLine(m.line);
         return;
       }
       if (previewEl && previewSourceMap) openMatchDetails(previewEl, previewSourceMap, m);
       previewCursor.placeAt({ line: m.line, column: m.startCol });
+      readingLine?.jump();
     },
     jump: jumpTo,
     place: scrollsPlan((line: number, where: CursorPlacement) => api?.placeCursorLine(line, where)),
@@ -2182,7 +2191,9 @@
         : `[data-scratch-marker="${CSS.escape(stop.ref.key)}"]`;
     void tick().then(() => {
       const el = scrollEl?.querySelector(selector);
-      if (scrollEl && el) followStopBox(scrollEl, el.getBoundingClientRect());
+      scrollStill(() => {
+        if (scrollEl && el) followStopBox(scrollEl, el.getBoundingClientRect());
+      });
     });
   }
 

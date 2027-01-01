@@ -215,6 +215,22 @@ describe("a scroll while the line cursor is on a comment", () => {
     expect(commented).toEqual([40]);
   });
 
+  test("lands no line when the comment was picked during a swipe's coast", () => {
+    const { host, line, press, drag, lift, scroll, scrollEnd, landed, bandY } = mountLine();
+    press();
+    drag();
+    scroll(300);
+    lift();
+    scroll(400);
+    host.commentFocused = true;
+    line.followPoint();
+    landed.length = 0;
+    scroll(scrollFor(40) + 9);
+    scrollEnd();
+    expect(landed).toEqual([]);
+    expect(bandY()).toBe(midOf(spans[39]!));
+  });
+
   test("lands the line when a finger made it", () => {
     const { host, press, drag, lift, scroll, scrollEnd, landed } = mountLine();
     host.commentFocused = true;
@@ -257,6 +273,213 @@ describe("a finger that stops a glide", () => {
     pass(500);
     expect(landed).toEqual([current()]);
   });
+});
+
+describe("a coast", () => {
+  /** Lifts a finger, then moves the plan `px` every 20 ms. */
+  const coastBy = (px: number) => {
+    const plan = mountLine();
+    plan.scroll(400);
+    plan.press();
+    plan.lift();
+    for (let step = 1; step <= 5; step++) {
+      plan.pass(20);
+      plan.scroll(400 + step * px);
+    }
+    return plan;
+  };
+
+  test("too slow to see is stopped for two frames", () => {
+    const { host, pass } = coastBy(0.5);
+    expect(host.scroller.style.overflow).toBe("hidden");
+    pass(2 * FRAME_MS);
+    expect(host.scroller.style.overflow).toBe("");
+  });
+
+  test("that can be seen goes on", () => {
+    expect(coastBy(5).host.scroller.style.overflow).toBe("");
+  });
+
+  /** A flick whose coast, as Safari's does, writes over every scroll until the plan can't
+   * scroll. */
+  const flick = () => {
+    const plan = mountLine();
+    const { scroller } = plan.host;
+    let top = 400;
+    let coasting = true;
+    /** Lets the coast, or what took over from it, run for `ms`. */
+    const coast = (ms: number) => {
+      for (let t = 0; t < ms; t += FRAME_MS) {
+        plan.pass(FRAME_MS);
+        if (scroller.style.overflow === "hidden") coasting = false;
+        if (coasting) top += 20;
+        else if (scroller.scrollTop === top) continue;
+        else top = scroller.scrollTop;
+        plan.scroll(top);
+      }
+    };
+    plan.press();
+    plan.drag();
+    plan.scroll(top);
+    plan.lift();
+    coast(100);
+    plan.landed.length = 0;
+    return { ...plan, coast };
+  };
+
+  test("gives way to a jump, which goes to its line", () => {
+    const { host, line, coast, current, landed } = flick();
+    host.point = { line: 20, column: 0 };
+    line.followPoint();
+    coast(1000);
+    expect(current()).toBe(20);
+    expect(landed).toEqual([20]);
+    expect(host.scroller.style.overflow).toBe("");
+  });
+
+  test("gives way to a jump after a scrollend that came too early", () => {
+    const { host, line, coast, scrollEnd, current } = flick();
+    scrollEnd();
+    host.point = { line: 20, column: 0 };
+    line.followPoint();
+    coast(1000);
+    expect(current()).toBe(20);
+  });
+
+  test("gives way to a jump back to the line it set out from", () => {
+    const { host, line, coast, current, landed } = flick();
+    line.jump();
+    coast(1000);
+    expect(current()).toBe(host.point!.line);
+    expect(landed).toEqual([1]);
+  });
+
+  test("gives way to the page's own scroll to a comment", () => {
+    const { host, line, coast, landed, bandY } = flick();
+    host.commentFocused = true;
+    line.followPoint();
+    line.scrollStill(() => {
+      host.scroller.scrollTop = scrollFor(20) + 9;
+    });
+    coast(1000);
+    expect(host.scroller.scrollTop).toBe(scrollFor(20) + 9);
+    expect(bandY()).toBe(midOf(spans[19]!));
+    expect(landed).toEqual([]);
+  });
+
+  for (const [second, move] of [
+    [
+      "jump",
+      ({ host, line }: ReturnType<typeof flick>) => {
+        host.point = { line: 20, column: 0 };
+        line.jump();
+      },
+    ],
+    ["new layout", ({ line }: ReturnType<typeof flick>) => line.place()],
+  ] as const) {
+    test(`still gives way to a glide when a ${second} comes before it has stopped`, () => {
+      const plan = flick();
+      const { host, line, coast, current, landed } = plan;
+      host.point = { line: 30, column: 0 };
+      line.jump();
+      coast(FRAME_MS);
+      move(plan);
+
+      const goal = host.point.line;
+      const from = host.scroller.scrollTop;
+      coast(4 * FRAME_MS);
+      expect(host.scroller.scrollTop).toBeLessThan(from);
+      expect(host.scroller.scrollTop).toBeGreaterThan(scrollFor(goal));
+      coast(1000);
+      expect(current()).toBe(goal);
+      expect(landed).toEqual([goal]);
+    });
+  }
+
+  test("gives way to the newest of two scrolls to a comment", () => {
+    const { host, line, coast } = flick();
+    const scrollTo = (top: number) => () => {
+      host.scroller.scrollTop = top;
+    };
+    line.scrollStill(scrollTo(100));
+    coast(FRAME_MS);
+    line.scrollStill(scrollTo(700));
+    coast(1000);
+    expect(host.scroller.scrollTop).toBe(700);
+  });
+
+  test("gives way to a scroll asked for after a jump, whatever is laid out meanwhile", () => {
+    const { host, line, coast } = flick();
+    host.point = { line: 20, column: 0 };
+    line.jump();
+    line.scrollStill(() => {
+      host.scroller.scrollTop = 700;
+    });
+    coast(FRAME_MS);
+    line.place();
+    coast(1000);
+    expect(host.scroller.scrollTop).toBe(700);
+  });
+
+  test("rests the band when the comment picked needs no scroll", () => {
+    const { host, line, coast, scrollEnd, landed, current, bandY } = flick();
+    host.commentFocused = true;
+    line.followPoint();
+    line.scrollStill(() => {});
+    coast(FRAME_MS);
+    scrollEnd();
+    coast(1000);
+    expect(bandY()).toBe(midOf(spans[current() - 1]!));
+    expect(landed).toEqual([]);
+  });
+
+  test("keeps a jump from a finger that lands before it starts", () => {
+    const { host, line, press, lift, coast, landed, current } = flick();
+    host.point = { line: 20, column: 0 };
+    line.followPoint();
+    press();
+    lift();
+    coast(1000);
+    expect(landed).toEqual([current()]);
+    expect(current()).toBeGreaterThan(20);
+    expect(host.scroller.style.overflow).toBe("");
+
+    host.point = { line: 30, column: 0 };
+    line.jump();
+    coast(1000);
+    expect(current()).toBe(30);
+  });
+});
+
+test("a line with under a pixel left above a tall stack of comments gives way to the next", () => {
+  const { host, line, scroll, scrollEnd, landed } = mountLine();
+  const boxes = [
+    { top: 0, bottom: 22 },
+    { top: 422, bottom: 444 },
+  ];
+  host.measureLines = () => planLines(boxes, host.scroller);
+  line.place();
+  scroll(21.4);
+  scrollEnd();
+  expect(landed.at(-1)).toBe(2);
+});
+
+test("a scroll to a comment starts at once on a plan at rest", () => {
+  const { line, host } = mountLine();
+  line.scrollStill(() => {
+    host.scroller.scrollTop = 300;
+  });
+  expect(host.scroller.scrollTop).toBe(300);
+});
+
+test("a scroll to a comment after a swipe is not taken for a slow coast", () => {
+  const { line, host, press, drag, lift, pass, scroll } = mountLine();
+  press();
+  drag();
+  lift();
+  pass(1000);
+  line.scrollStill(() => scroll(host.scroller.scrollTop + 3));
+  expect(host.scroller.style.overflow).toBe("");
 });
 
 describe("a glide", () => {
@@ -438,17 +661,4 @@ describe("a hold", () => {
     pass(500);
     expect(host.scroller.scrollTop).toBe(scrollTop);
   });
-});
-
-test("a line with under a pixel left above a tall stack of comments gives way to the next", () => {
-  const { host, line, scroll, scrollEnd, landed } = mountLine();
-  const boxes = [
-    { top: 0, bottom: 22 },
-    { top: 422, bottom: 444 },
-  ];
-  host.measureLines = () => planLines(boxes, host.scroller);
-  line.place();
-  scroll(21.4);
-  scrollEnd();
-  expect(landed.at(-1)).toBe(2);
 });

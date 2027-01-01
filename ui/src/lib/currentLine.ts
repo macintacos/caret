@@ -30,6 +30,8 @@ const READING_AT = 0.4;
 const SCROLL_END_LATE_MS = 500;
 /** The plan looks still once it has not moved for this long. */
 const STILL_MS = 100;
+/** A coast that covers less than this in `STILL_MS` looks still too. */
+const CREEP_PX = 4;
 
 /** What the line stands on and tells. Read live, so a component can hand over its props. */
 export interface CurrentLineHost {
@@ -100,11 +102,15 @@ export interface CurrentLine {
   /** Places the line for a layout already made, then lets `scroll` move the plan, and the
    * line with it. */
   placeThen(scroll: () => void): void;
+  /** Runs `scroll`, which moves the plan, once no coast can carry the plan past it. */
+  scrollStill(scroll: () => void): void;
   /** Goes where a key, a search or the outline moved the line cursor, or back to the line
    * that a comment held until it closed. */
   followPoint(): void;
   /** `followPoint` for a key that steps, whose glide is the cursor follow's shorter one. */
   follow(): void;
+  /** `followPoint` for a pick, which can be of the very line that a swipe has just left. */
+  jump(): void;
   /** Takes up a selection that started or ended. */
   followAnchor(): void;
   /** Comments on the line, or on the selection. */
@@ -145,6 +151,10 @@ export function createCurrentLine(
   let cancelScrollEnd = () => {};
   /** Where the plan last moved to, and when. */
   let moved = { at: 0, top: 0 };
+  /** Where a coast was when its speed was last taken, from the finger's lift on. */
+  let coast: { at: number; top: number } | null = null;
+  /** What runs once the coast being stopped has ended; null while none is. */
+  let afterCoast: (() => void) | null = null;
   /** A comment held the line when `followPoint` last ran. */
   let waited = false;
 
@@ -194,6 +204,7 @@ export function createCurrentLine(
   function stopMotion(): void {
     endMotion?.();
     endMotion = null;
+    afterCoast = null;
     aim = null;
   }
 
@@ -234,6 +245,13 @@ export function createCurrentLine(
 
   /** Brings `line` to the reading position, the plan moving under the band. */
   function goTo(line: Span, duration = SCROLL_ANIM_MS): void {
+    if (coasting()) {
+      unsettled = null;
+      stopCoast(() => goTo(line, duration));
+      aim = lines?.startOf(line) ?? null;
+      return;
+    }
+
     // A held key redirects a glide between two frames. Time counted from then would leave out
     // what had passed of the frame, and the plan would move in pulses.
     const start = endMotion === null ? clock.now() : drawnAt;
@@ -293,6 +311,66 @@ export function createCurrentLine(
   }
 
   const justMoved = () => clock.now() - moved.at < STILL_MS;
+  // `scrolling` alone isn't enough, as Safari's `scrollend` can come too early.
+  const coasting = () =>
+    afterCoast !== null || (coast !== null && endMotion === null && (scrolling || justMoved()));
+
+  /** Keeps the plan from scrolling for two frames, which ends a coast. Writing scrollTop
+   * doesn't stop Safari's. The second frame is the first to follow a paint. */
+  function holdStill(): void {
+    coast = null;
+    const { style } = host.scroller;
+    style.overflow = "hidden";
+    clock.nextFrame(() =>
+      clock.nextFrame(() => {
+        style.overflow = "";
+      }),
+    );
+  }
+
+  /** Ends a coast, then runs `then`, unless a finger lands or a newer move asks first. */
+  function stopCoast(then: () => void): void {
+    if (afterCoast === null) {
+      stopMotion();
+      holdStill();
+      endMotion = clock.nextFrame(() => {
+        endMotion = clock.nextFrame(() => {
+          const run = afterCoast;
+          stopMotion();
+          run?.();
+        });
+      });
+    }
+    afterCoast = then;
+    aim = null;
+  }
+
+  function scrollStill(scroll: () => void): void {
+    if (!coasting()) {
+      coast = null;
+      scroll();
+      return;
+    }
+    stopCoast(() => {
+      scroll();
+      onScroll();
+    });
+  }
+
+  /** Ends a coast that has become too slow to see. Safari's creeps on for most of a second,
+   * and every tap until its end only stops it. */
+  function endCreep(): void {
+    if (coast === null || moved.at - coast.at < STILL_MS) return;
+    const { scroller } = host;
+    const { top } = moved;
+    const creeping = Math.abs(top - coast.top) < CREEP_PX;
+    coast = { ...moved };
+    const bouncing = top < 0 || top > scroller.scrollHeight - scroller.clientHeight;
+    if (!creeping || bouncing) return;
+
+    holdStill();
+    onScrollEnd();
+  }
 
   function onScrollEnd(): void {
     cancelScrollEnd();
@@ -314,6 +392,7 @@ export function createCurrentLine(
     y = readingLineAt(top, page);
     if (touching || unsettled === null) unsettled = touching ? "finger" : "page";
     draw();
+    endCreep();
   }
 
   /** The selection's end goes to the line under the finger, and the plan scrolls on while
@@ -398,6 +477,7 @@ export function createCurrentLine(
 
     const onTouch = (event: TouchEvent) => {
       touching = event.touches.length > 0;
+      coast = touching ? null : { at: clock.now(), top: scroller.scrollTop };
       settle();
     };
     // An attribute, because asking :has() in duo.css would restyle the plan on every change.
@@ -463,6 +543,8 @@ export function createCurrentLine(
     const { point, composing } = host;
     const closed = waited && !composing;
     waited = composing;
+    // What a swipe left to settle would take the cursor off a comment picked since.
+    if (host.commentFocused && unsettled !== null) unsettled = "page";
     if (composing || host.commentFocused || holding || lines === null) return;
     if (point === null) place();
     else if (closed || !samePoint(point, landed)) {
@@ -474,6 +556,11 @@ export function createCurrentLine(
 
   const follow = () => followPoint(FOLLOW_ANIM_MS);
 
+  function jump(): void {
+    if (unsettled !== null) landed = null;
+    followPoint();
+  }
+
   function followAnchor(): void {
     anchorLine = host.anchor && (lines?.of(host.anchor) ?? null);
     draw(lines?.at(y));
@@ -483,8 +570,10 @@ export function createCurrentLine(
     listen,
     place,
     placeThen,
+    scrollStill,
     followPoint,
     follow,
+    jump,
     followAnchor,
     comment,
   };

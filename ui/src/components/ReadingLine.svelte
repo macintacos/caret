@@ -43,7 +43,7 @@
       selected = selection.count;
     },
   });
-  export const { placeThen, follow } = line;
+  export const { placeThen, scrollStill, follow, jump } = line;
 
   $effect(line.listen);
 
