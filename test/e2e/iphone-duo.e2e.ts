@@ -6,9 +6,11 @@
 
 import type { Page } from "@playwright/test";
 
+import { commentTally } from "@test/e2e/support/chrome.ts";
 import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
 import { planSurface } from "@test/e2e/support/source-view.ts";
 import { DUO_SCREEN, DUO_WIDE_PX } from "@ui/src/lib/layout.ts";
+import { APPROVE_VARIANTS } from "@/adapters/opencode/approve.ts";
 
 // What Safari leaves the page in each pose, with two tabs open.
 const CLOSED = { width: 382, height: 580 };
@@ -16,6 +18,8 @@ const CLOSED_SIDEWAYS = { width: 594, height: 368 };
 const OPEN = { width: 669, height: 819 };
 const OPEN_SIDEWAYS = { width: DUO_WIDE_PX, height: 537 };
 const POSES = { CLOSED, CLOSED_SIDEWAYS, OPEN, OPEN_SIDEWAYS };
+// Half the open screen, beside another app.
+const SPLIT_VIEW = { width: 385, height: 819 };
 
 // The home bar Safari draws over the page's foot while the phone is open.
 const HOME_BAR = { inset: 34, clear: 14, width: 250 };
@@ -35,6 +39,28 @@ async function openPlan(daemon: Daemon, page: Page, plan = PLAN, cwd?: string): 
   await daemon.seed({ plan, ...(cwd === undefined ? {} : { cwd }) });
   await page.goto("/");
   await planSurface(page);
+  await waitPastSafeModeGrace(page);
+}
+
+// Long enough that the bottom bar cuts its middle.
+const LONG_CWD = "/tmp/caret-e2e/worktrees/a-project-with-a-long-name/a-branch-with-a-long-name";
+
+/** Open {@link PLAN}, under a longer title, with `count` saved comments, one a line from the
+ * top. */
+async function openCommentedPlan(daemon: Daemon, page: Page, count: number): Promise<void> {
+  const plan = PLAN.replace("# Plan", "# A plan with a long name");
+  const id = await daemon.seed({ plan, cwd: LONG_CWD });
+  await daemon.putDraft(id, {
+    annotations: Array.from({ length: count }, (_, i) => ({
+      id: `ann-${i}`,
+      startLine: i + 1,
+      endLine: i + 1,
+      comment: "Why?",
+    })),
+  });
+  await page.goto("/");
+  await planSurface(page);
+  await expect(commentTally(page)).toHaveAccessibleName(new RegExp(`^${count} `));
   await waitPastSafeModeGrace(page);
 }
 
@@ -110,6 +136,130 @@ for (const [pose, size] of Object.entries(POSES)) {
     }
   });
 }
+
+/** What is wrong with the row the verdicts stand in: what overlaps, is cut off, or can't be
+ * pressed over its whole width and the bar's height. */
+const rowFaults = (page: Page) =>
+  page.evaluate(() => {
+    const row = [
+      ...document.querySelectorAll<HTMLElement>(
+        ".status-bar :is(button, .conn), .topbar .actions button",
+      ),
+      // Closed and sideways, the top bar's keys stand in the same row.
+      ...document.querySelectorAll<HTMLElement>(".topbar :is(.lead, .bell-slot) button"),
+    ].filter((el) => el.checkVisibility());
+    const name = (el: HTMLElement) => el.getAttribute("aria-label") ?? el.textContent.trim();
+    const faults: string[] = [];
+
+    row.forEach((a, i) => {
+      const box = a.getBoundingClientRect();
+      if (box.left < 0 || box.right > innerWidth) faults.push(`${name(a)} leaves the screen`);
+      for (const b of row.slice(i + 1)) {
+        const other = b.getBoundingClientRect();
+        const apart =
+          box.right <= other.left ||
+          other.right <= box.left ||
+          box.bottom <= other.top ||
+          other.bottom <= box.top;
+        if (!apart) faults.push(`${name(a)} overlaps ${name(b)}`);
+      }
+    });
+
+    // The verdicts' tray is wider than its keys.
+    const tray = document.querySelector(".topbar .actions")!.getBoundingClientRect();
+    const path = document.querySelector<HTMLElement>(".status-bar .cwd")!;
+    if (path.checkVisibility() && path.getBoundingClientRect().right > tray.left - 8)
+      faults.push("the path meets the verdicts");
+
+    for (const key of document.querySelectorAll<HTMLElement>(".topbar .actions button")) {
+      if (!key.checkVisibility()) continue;
+      const box = key.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(key);
+      const ink = text.getBoundingClientRect();
+      if (
+        ink.left < box.left ||
+        ink.right > box.right ||
+        ink.top < box.top ||
+        ink.bottom > box.bottom
+      )
+        faults.push(`${name(key)} is cut off`);
+      for (const x of [box.left + 3, box.left + box.width / 2, box.right - 3])
+        for (const dy of [-21, 0, 21])
+          if (!key.contains(document.elementFromPoint(x, box.top + box.height / 2 + dy)))
+            faults.push(`${name(key)} can't be pressed at ${Math.round(x)}, ${dy}`);
+    }
+    return faults;
+  });
+
+const APPROVALS = [
+  { mode: "default", label: "Approve", comments: 0 },
+  { mode: "default", label: "Approve", comments: 12 },
+  { mode: "acceptEdits", label: "Approve & accept edits", comments: 0 },
+  { mode: "acceptEdits", label: "Approve & accept edits", comments: 12 },
+  { mode: "auto", label: "Approve & auto mode", comments: 12 },
+];
+for (const { mode, label, comments } of APPROVALS) {
+  test(`every way to approve shows whole and covers nothing, ${mode} with ${comments} comments`, async ({
+    daemon,
+    page,
+  }) => {
+    await page.addInitScript((id) => localStorage.setItem("caret.approveMode", id), mode);
+    await openCommentedPlan(daemon, page, comments);
+    // Closed and sideways, the switcher between waiting plans shares the row too.
+    await daemon.seed({ plan: "# Another plan with a long name\n" });
+    await expect(page.getByRole("button", { name: "Switch review" })).toBeVisible();
+    const key = page.getByRole("button", { name: label, exact: true });
+    const check = async (state: string) => {
+      for (const [pose, size] of Object.entries({ ...POSES, SPLIT_VIEW })) {
+        await page.setViewportSize(size);
+        await expect(key).toBeVisible();
+        await expect.poll(() => rowFaults(page), { message: `${pose}, ${state}` }).toEqual([]);
+        // As tall as the key beside it, on one line only where there is room.
+        const box = (await key.boundingBox())!;
+        expect(box.height).toBe((await requestChanges(page).boundingBox())!.height);
+        if (size === OPEN_SIDEWAYS && mode !== "default") expect(box.width).toBeGreaterThan(150);
+        else expect(box.width).toBeLessThan(150);
+      }
+    };
+    await check("connected");
+
+    // The word stays readable, and the tally keeps its count and its name.
+    await page.route("**/api/reviews", (route) => route.abort());
+    await expect(page.locator(".status-strip .conn")).toHaveText("offline");
+    await check("offline");
+    await expect(commentTally(page)).toHaveAccessibleName(`${comments} comments`);
+  });
+}
+
+// A review that names no variants offers several.
+for (const [ways, variants] of Object.entries({
+  "one way": { approveVariants: [...APPROVE_VARIANTS] },
+  "several ways": {},
+})) {
+  test(`closed, Approve is its word alone with ${ways} to approve`, async ({ daemon, page }) => {
+    await daemon.seed({ plan: PLAN, ...variants });
+    await page.goto("/");
+    await planSurface(page);
+
+    for (const size of [CLOSED, SPLIT_VIEW]) {
+      await page.setViewportSize(size);
+      await expect(approve(page)).toBeVisible();
+      await expect(approve(page).locator(".icon").filter({ visible: true })).toHaveCount(0);
+    }
+  });
+}
+
+test("closed, a long comment tally still stands clear of the verdicts", async ({
+  daemon,
+  page,
+}) => {
+  await openCommentedPlan(daemon, page, 12);
+
+  const tally = (await commentTally(page).boundingBox())!;
+  const firstKey = (await moreActions(page).boundingBox())!;
+  expect(firstKey.x - (tally.x + tally.width)).toBeGreaterThanOrEqual(8);
+});
 
 test("open, nothing to press lies under the home bar", async ({ daemon, page }) => {
   await openPlan(daemon, page);

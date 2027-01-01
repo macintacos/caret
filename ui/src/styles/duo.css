@@ -58,12 +58,48 @@
 :root[data-duo] .topbar .actions .split-primary {
   padding-inline: 0.75rem;
   border-radius: var(--key-radius);
+  /* A longer way to approve wraps onto two lines rather than run over the rest of the row.
+     It always shows whole, because the confirm dialog doesn't name it. */
+  max-width: 7.75rem;
+  line-height: 1.1;
+  text-align: left;
+  white-space: normal;
+}
+/* Open and sideways, the row has room for it on one line. */
+@media (min-width: 640px) and (orientation: landscape) {
+  :root[data-duo] .topbar .actions .split-primary {
+    max-width: none;
+    white-space: nowrap;
+  }
 }
 :root[data-duo] .overflow-approve {
   display: flex;
 }
 :root[data-duo] .overflow-approve-sep {
   display: block;
+}
+
+/* Closed, the row has no room for a two-digit tally and every icon. */
+@media (max-width: 479px) {
+  :root[data-duo] .topbar .actions :is(.request, .approve, .split-primary) .icon {
+    display: none;
+  }
+  :root[data-duo] .topbar .actions .split-primary {
+    max-width: 6.25rem;
+    padding-inline: 0.5rem;
+  }
+}
+/* Closed either way, nor is there room for the tally's word beside "offline", so a screen
+   reader alone gets it. */
+@media (max-width: 639px) {
+  :root[data-duo] .status-strip:has(.offline) .comments-toggle .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 :root[data-duo] .status-bar {
@@ -89,6 +125,10 @@
 :root[data-duo] .status-bar .cwd {
   flex: 0 1 auto;
   max-width: 13rem;
+}
+/* "offline" pushes the path toward the verdicts. */
+:root[data-duo] .status-bar:has(.offline) .cwd {
+  max-width: 10rem;
 }
 @media (max-width: 639px) {
   :root[data-duo] .status-bar .cwd {
