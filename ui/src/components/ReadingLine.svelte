@@ -15,6 +15,7 @@
 
   let bandEl = $state<HTMLElement>();
   let faceEl = $state<HTMLElement>();
+  let extentEl = $state<HTMLElement>();
   let page = $state.raw({ first: 0, rest: 1 });
 
   // The props object itself, whose fields currentLine.ts reads live.
@@ -22,6 +23,7 @@
   const line = createCurrentLine(props, {
     lay(layout) {
       page = layout.page;
+      if (extentEl) extentEl.style.height = `${layout.extent}px`;
     },
     draw({ offset, height }) {
       if (!bandEl || !faceEl) return;
@@ -45,6 +47,8 @@
   });
 </script>
 
+<!-- Room for the last line to come up to the reading position. -->
+<div class="extent" bind:this={extentEl}></div>
 <div class="rail" class:waiting={props.composing}>
   <div
     class="ramp"
@@ -95,6 +99,13 @@
     to {
       transform: translateY(var(--rest));
     }
+  }
+
+  .extent {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    visibility: hidden;
   }
 
   .band {

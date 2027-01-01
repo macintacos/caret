@@ -600,6 +600,29 @@ for (const view of VIEWS) {
       await expect(composer(page)).toHaveCount(0);
     });
   }
+
+  test(`the first and last lines of a plan can be reached, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page, `${PLAN}\nThe end.\n`);
+    const surface = page.locator(PLAN_SURFACE);
+    await surface.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect.poll(() => lineOffBy(page, inPlan(page, "The end."))).toBeLessThan(12);
+    await surface.evaluate((el) => (el.scrollTop = 0));
+    await expect.poll(() => lineOffBy(page, inPlan(page, /^(# )?Plan$/))).toBeLessThan(12);
+  });
+
+  test(`a plan shorter than the screen reaches its last line, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page, "# Plan\n\nOne.\n\nThe end.\n");
+    const end = inPlan(page, "The end.");
+    await end.tap();
+    await expect.poll(() => lineOffBy(page, end)).toBeLessThan(12);
+    await expect(composer(page)).toHaveCount(0);
+  });
 }
 
 test("the source view's header covers none of the first line's pane", async ({ daemon, page }) => {

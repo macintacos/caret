@@ -237,3 +237,7 @@
   /* Room for the pane's rim and the ring around it above the first line. */
   --caret-header-gap: 3px;
 }
+/* ReadingLine.svelte sets how far past the last line the plan scrolls. */
+:root[data-duo] .diff-plan[data-reading]::after {
+  content: none;
+}
