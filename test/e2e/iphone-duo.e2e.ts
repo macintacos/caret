@@ -1346,6 +1346,76 @@ for (const view of VIEWS) {
   });
 }
 
+for (const view of VIEWS) {
+  test(`a saved comment being edited stays clear of Safari's address pill as it grows, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const id = await daemon.seed({ plan: PLAN });
+    await daemon.putDraft(id, {
+      annotations: [{ id: "a", startLine: 36, endLine: 36, comment: "Why?" }],
+    });
+    await page.goto("/");
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+    if (view === "preview") await showPreview(page);
+    const heading = await goToSection(page, 4);
+
+    await page.getByRole("button", { name: "Edit", exact: true }).tap();
+    const editor = page.getByRole("dialog", { name: "Edit comment" });
+    await editor.getByRole("textbox").tap();
+    const viewHeight = 311;
+    await reportViewHeight(page, viewHeight);
+    const cancel = editor.getByRole("button", { name: "Cancel" });
+    const foot = () => cancel.evaluate((el) => el.getBoundingClientRect().bottom);
+    await expect.poll(foot).toBeLessThanOrEqual(viewHeight - 16);
+    for (let line = 0; line < 5; line++) await page.keyboard.press("Enter");
+    await expect.poll(foot).toBeLessThanOrEqual(viewHeight - 16);
+    await expect(editor.getByRole("textbox")).toBeInViewport({ ratio: 0.7 });
+
+    await reportViewHeight(page, CLOSED.height);
+    await cancel.tap();
+    await expect(editor).toHaveCount(0);
+    await expectLineHeld(page, heading, [CLOSED]);
+  });
+}
+
+test("with two comments being edited, the one with the focus stays clear of the address pill", async ({
+  daemon,
+  page,
+}) => {
+  const id = await daemon.seed({ plan: PLAN });
+  await daemon.putDraft(id, {
+    annotations: [36, 47].map((line) => ({
+      id: `ann-${line}`,
+      startLine: line,
+      endLine: line,
+      comment: "Why?",
+    })),
+  });
+  await page.goto("/");
+  await planSurface(page);
+  await waitPastSafeModeGrace(page);
+  await goToSection(page, 4);
+
+  const card = (line: number) => page.locator(`[data-annotation-card="ann-${line}"]`);
+  const editors = page.getByRole("dialog", { name: "Edit comment" });
+  await card(36).getByRole("button", { name: "Edit", exact: true }).tap();
+  await expect(editors).toHaveCount(1);
+  await card(47).getByRole("button", { name: "Edit", exact: true }).tap();
+  await expect(editors).toHaveCount(2);
+
+  const second = editors.nth(1);
+  await second.getByRole("textbox").tap();
+  const viewHeight = 311;
+  await reportViewHeight(page, viewHeight);
+  const keys = second.getByRole("button", { name: "Cancel" });
+  await expect
+    .poll(() => keys.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(viewHeight - 16);
+  await expect(second.getByRole("textbox")).toBeInViewport({ ratio: 0.7 });
+});
+
 // An unfold with the keyboard up has Safari report a height below zero, for as long as it stays up.
 test("a comment stays in view when Safari reports no height for it", async ({ daemon, page }) => {
   await openIn("preview", daemon, page);

@@ -2425,6 +2425,13 @@
     return watchSourceLines(host, () => sourceLayoutRev++);
   });
 
+  /** How many saved comments are being edited. */
+  let openEdits = $state(0);
+  function countEdit(): () => void {
+    untrack(() => openEdits++);
+    return () => openEdits--;
+  }
+
   const readingContent = $derived(surface === "preview" ? previewEl : host);
   function measureLines(): PlanLines | null {
     if (surface !== "preview") return host && scrollEl ? sourcePlanLines(host, scrollEl) : null;
@@ -3519,6 +3526,7 @@
           }}
           onEdit={onEditAnnotation}
           onDelete={onDeleteAnnotation}
+          onEditing={countEdit}
           register={commentKeyActions.register}
           {reviewContext}
         />
@@ -3581,7 +3589,7 @@
             point={currentPoint}
             anchor={selectionPoint}
             commentFocused={focusedStop != null}
-            composing={pending != null}
+            composing={pending != null || openEdits > 0}
             covered={() => floatOpen}
             onLand={landReadingLine}
             onSelect={(p) => {
