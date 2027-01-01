@@ -3,6 +3,7 @@
 // reading-zone block, and the root's and scroller's to place the cursor band — read only in the
 // blocks a lookup touches, so a cursor step never measures the whole document.
 import { indexAtReadingZone } from "$lib/diffview/scroll.ts";
+import { shownCount } from "$lib/foldStart.ts";
 import { type Box, contentOrigin, defaultReader, type RectReader } from "$lib/geometry.ts";
 import type { SourceSpan } from "$lib/planMarkdown.ts";
 import type { PlanSourceMap, TextPoint } from "$lib/planSourceMap.ts";
@@ -301,7 +302,7 @@ export function lastVisualLine(
 
 /** The start of the first visual line whose bottom clears the reading zone of a scroller
  * whose top edge is at `scrollerTop`: from the reading-zone block on, the first visual line
- * below the zone, else the document's last. */
+ * below the zone, else the last shown. */
 export function readingPoint(
   root: Element,
   map: PlanSourceMap,
@@ -310,11 +311,11 @@ export function readingPoint(
   rect: RectReader = defaultReader,
 ): TextPoint | null {
   const blocks = root.children;
+  const shown = shownCount(root);
   const firstBlock =
-    indexAtReadingZone(blocks.length, (k) => rect(blocks[k] as Element).bottom, scrollerTop) ??
-    blocks.length - 1;
+    indexAtReadingZone(shown, (k) => rect(blocks[k] as Element).bottom, scrollerTop) ?? shown - 1;
   let last: VisualLine | undefined;
-  for (let k = Math.max(firstBlock, 0); k < blocks.length; k++) {
+  for (let k = Math.max(firstBlock, 0); k < shown; k++) {
     const lines = visualLines(blocks[k] as Element, read);
     const belowZone = indexAtReadingZone(
       lines.length,
@@ -578,10 +579,10 @@ const onPinnedHeader = (block: Element, y: number, rect: RectReader): boolean =>
   });
 
 /** The start of the visual line at viewport height `y`, in the first block whose bottom
- * passes `y`, else the last: the line holding `y`, else the nearest. A block with no text
- * gives way to the next block with text, else the previous. Null when nothing renders text,
- * or `y` is on a pinned table header. Reads the rects of O(log n) blocks, so a pointer move
- * never measures the whole plan. */
+ * passes `y`, else the last shown: the line holding `y`, else the nearest. A block with no
+ * text gives way to the next block with text, else the previous. Null when nothing renders
+ * text, or `y` is on a pinned table header. Reads the rects of O(log n) blocks, so a pointer
+ * move never measures the whole plan. */
 export function rowAt(
   root: Element,
   map: PlanSourceMap,
@@ -590,14 +591,15 @@ export function rowAt(
   rect: RectReader = defaultReader,
 ): TextPoint | null {
   const blocks = root.children;
+  const shown = shownCount(root);
   let lo = 0;
-  let hi = blocks.length;
+  let hi = shown;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
     if (rect(blocks[mid] as Element).bottom > y) hi = mid;
     else lo = mid + 1;
   }
-  const block = blocks[Math.min(lo, blocks.length - 1)];
+  const block = blocks[Math.min(lo, shown - 1)];
   if (block === undefined || onPinnedHeader(block, y, rect)) return null;
   const own = visualLines(block, read);
   const lines =
