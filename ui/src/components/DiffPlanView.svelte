@@ -66,6 +66,8 @@
     rangeLabel,
     type SourceCommenting,
   } from "$lib/diffview/commenting.ts";
+  import { foldContents, markedDetail } from "$lib/detailFold.ts";
+  import { isDetailOpen, rememberDetailOpen } from "$lib/detailOpenPref.ts";
   import { dismissDragHint, isDragHintDismissed } from "$lib/diffview/dragHint.ts";
   import {
     buildFileRefLayer,
@@ -99,6 +101,7 @@
   import { setHeadingSlug, takeHeadingSlug } from "@/state/headingLink.ts";
   import VersionComparePicker from "@/components/VersionComparePicker.svelte";
   import PlanSearch from "@/components/PlanSearch.svelte";
+  import DetailFoldControl from "@/components/DetailFoldControl.svelte";
   import type { SourceViewGutter } from "$lib/diffview/options.ts";
   import type {
     CursorPlacement,
@@ -138,7 +141,7 @@
     writeDrawerSize,
   } from "$lib/fileDrawer.ts";
   import { outlineBounds, outlineWidth, outlineWidthPref } from "$lib/outlineColumn.ts";
-  import { sectionLines } from "$lib/tocSections.ts";
+  import { sectionLines, tocSections } from "$lib/tocSections.ts";
   import type { PeekTarget } from "$lib/outlinePeek.ts";
   import { previewSnippet, sourceSnippet } from "$lib/peekSnippet.ts";
   import {
@@ -177,6 +180,7 @@
   } from "$lib/planPlace.ts";
   import {
     clearCommentHighlight,
+    commentSlotIndex,
     createSlotGaps,
     groupBySlot,
     paintCommentHighlight,
@@ -414,6 +418,14 @@
   // The preview's root, bound from PlanPreview: the chrome geometry and capturePlace read it.
   let previewEl = $state<HTMLDivElement | undefined>();
 
+  // The plan's working detail, folded until the reader opens it; null on a plan that marks
+  // none, and in compare. `foldedFrom` is the first line a closed fold hides.
+  const markedFold = memoLast(markedDetail);
+  const fold = $derived(runs("detailFold") ? markedFold(review.currentPlan) : null);
+  let detailOpen = $derived.by(() => isDetailOpen(reviewId));
+  const foldedFrom = $derived(fold === null || detailOpen ? null : fold.from);
+  const inFold = (line: number): boolean => foldedFrom !== null && line >= foldedFrom;
+
   // The preview's comments, one slot per line they end on, in the order the source view's
   // annotation row stacks them: thread, then the open composer, then draft markers. A
   // slot's `start` is its earliest item's, so its gap opens under the row their text
@@ -453,9 +465,16 @@
   const stops = $derived(
     runs("keyboardComments") ? deriveStops(lineThreads, draftMarkers, stopSlotOf) : [],
   );
+  // The fold's control takes a slot of its own, ordered under any comments on the mark.
+  const foldSlot = $derived(planPreview && fold ? fold.markLine + 0.5 : null);
+  const slotStyle = (box: SlotBox | undefined): string | undefined =>
+    box &&
+    `top: ${box.top}px; left: ${box.left}px; width: ${box.width}px; padding-inline: ${box.padStart}px ${box.padEnd}px`;
   // One string per set of slot spans: previewSlots re-derives on every annotation poll, and
   // re-observing and re-placing on each would bump the layout signal with nothing moved.
-  const previewSlotKey = $derived(previewSlots.map((s) => `${s.start}-${s.line}`).join());
+  const previewSlotKey = $derived(
+    [...previewSlots.map((s) => `${s.start}-${s.line}`), `fold:${foldSlot}-${foldedFrom}`].join(),
+  );
   let slotBoxes = $state(new Map<number, SlotBox>());
   // Created per root rather than per sync run, so a re-run keeps the gaps it holds open
   // instead of closing them for a frame.
@@ -623,6 +642,7 @@
     const open = new Map<number, { at: SlotGap; height: number }>();
     const gapsByLine = new Map<number, SlotGap>();
     for (const { start, line } of untrack(() => previewSlots)) {
+      if (inFold(line)) continue;
       const at = slotGap(root, map, blocks, { start, end: line });
       if (at === null) continue;
       gapsByLine.set(line, at);
@@ -630,6 +650,10 @@
       if (height !== undefined) open.set(line, { at, height });
     }
     if (!sameSlotGaps(untrack(() => previewGapsByLine), gapsByLine)) previewGapsByLine = gapsByLine;
+    const foldHeight = foldSlot === null ? undefined : heights.get(foldSlot);
+    const foldBlock = foldSlot === null ? null : commentSlotIndex(blocks, foldSlot);
+    if (foldSlot !== null && foldBlock !== null && foldHeight !== undefined)
+      open.set(foldSlot, { at: { block: foldBlock }, height: foldHeight });
     gaps.set(map, open);
     const next = gaps.boxes(scroller);
     if (!sameSlotBoxes(untrack(() => slotBoxes), next)) slotBoxes = next;
@@ -1454,11 +1478,12 @@
 
   // The chrome's geometry on the surface on screen: on the source, what to observe for
   // resizes; the hit-test, and the anchors. Undefined where no chrome renders — off the
-  // codeChrome row, before the surface mounts, or with no fenced block. A preview block
-  // joins a source block by `start`, so one the source view does not see gets no chrome.
+  // codeChrome row, before the surface mounts, or with no fenced block outside a closed
+  // fold. A preview block joins a source block by `start`, so one the source view does not
+  // see gets no chrome.
   const chromeGeometry = $derived.by(
     (): ChromeGeometry | undefined => {
-      const blocks = codeBlocks;
+      const blocks = codeBlocks.filter((b) => !inFold(b.range.start));
       if (!runs("codeChrome") || blocks.length === 0) return undefined;
       const textByStart = new Map(blocks.map((b) => [b.range.start, b.text]));
       if (surface === "preview") {
@@ -1782,12 +1807,42 @@
   function pickHeading(line: number): void {
     latchHeading(line);
     landOnLine(line);
+    jumpTo(line);
+  }
+
+  /** Scrolls `line` to the reading offset on the surface on screen. */
+  function jumpTo(line: number): void {
     if (surface !== "preview") {
       api?.scrollToLine(line);
       return;
     }
     const block = previewBlock(line);
     if (previewEl != null && block != null) scrollRowIntoView(previewEl, block);
+  }
+
+  function setDetailOpen(open: boolean): void {
+    detailOpen = open;
+    rememberDetailOpen(reviewId, open);
+  }
+
+  // Closing it leaves nothing of the reader's inside: the cursor lands on the mark, and an
+  // open composer's text is kept as a draft. Either way the control ends on screen, since
+  // the key works from anywhere in the plan.
+  function toggleDetail(): void {
+    if (fold === null) return;
+    const { from, markLine } = fold;
+    sound.play("detailToggled");
+    if (detailOpen) {
+      if (pending && pending.endLine >= from) commenting.cancel(liveText);
+      if ((keyboardStore.visualAnchor ?? 0) >= from) keyboardStore.visualAnchor = null;
+      if ((keyboardStore.cursorLine ?? 0) >= from) landOnLine(markLine);
+    }
+    setDetailOpen(!detailOpen);
+    flushSync();
+
+    const view = scrollEl?.getBoundingClientRect();
+    const box = scrollEl?.querySelector("[data-detail-fold]")?.getBoundingClientRect();
+    if (view && box && (box.top < view.top || box.bottom > view.bottom)) jumpTo(markLine);
   }
 
   function previewBlock(line: number): Element | null {
@@ -1974,7 +2029,7 @@
   const keyboard = createPlanKeyboard(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
     headingLines: () => headings.map((h) => h.line),
-    lastLine: () => planLineCount,
+    lastLine: lastShownLine,
     readingLine: () => topVisibleLine(),
     halfPage: cursorHalfPage,
     follow: (line) => api?.followCursorLine(line),
@@ -1990,7 +2045,7 @@
       if (previewEl && previewSourceMap) openMatchDetails(previewEl, previewSourceMap, m);
       previewCursor.placeAt({ line: m.line, column: m.startCol });
     },
-    jump: (line) => api?.scrollToLine(line),
+    jump: jumpTo,
     place: (line, where) => api?.placeCursorLine(line, where),
     openComposer: openRange,
     focusField: focusSearchField,
@@ -2054,6 +2109,10 @@
   }
 
   const planLineCount = $derived(lineCountOf(linkLayer.text.split("\n")));
+  /** The plan's last line on screen: a closed fold hides the rest. */
+  function lastShownLine(): number {
+    return foldedFrom === null ? planLineCount : foldedFrom - 1;
+  }
 
   // The outline's peek: a section copied from the live view the first time a row shows it,
   // and kept until what the view draws could have changed. Each such change makes a new
@@ -2089,7 +2148,7 @@
   const previewCursor = createPreviewCursor(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
     headingLines: () => headings.map((h) => h.line),
-    lastLine: () => planLineCount,
+    lastLine: lastShownLine,
     halfPage: previewHalfPage,
     seed: () => {
       const geometry = previewGeometry();
@@ -2118,10 +2177,7 @@
       const at = previewLineBox(p);
       if (at) placeBox(at.scroller, at.box, where);
     },
-    jump: (p) => {
-      const block = previewBlock(p.line);
-      if (previewEl && block) scrollRowIntoView(previewEl, block);
-    },
+    jump: (p) => jumpTo(p.line),
     selection: (from, to) => {
       const geometry = previewGeometry();
       return geometry && visualLineRange(geometry.root, geometry.map, from, to);
@@ -2137,8 +2193,9 @@
       const geometry = previewGeometry();
       if (blocks == null || gap === undefined || geometry == null) return null;
       const { root, map } = geometry;
+      const last = lastShownLine();
       return slotEdge(gap, edge, blocks, {
-        pointForLine: (line) => pointForLine(map, line, planLineCount),
+        pointForLine: (line) => pointForLine(map, Math.min(line, last), last),
         step: (p, count) => stepVisualLine(root, map, p, count),
         last: () => lastVisualLine(root, map),
       });
@@ -2485,7 +2542,7 @@
     }
     if (focused == null || !runs("keyboardComments")) return;
     if (current[stopIndex(current, focused.ref)]?.line === focused.line) return;
-    untrack(() => landOnLine(Math.min(focused.line, planLineCount)));
+    untrack(() => landOnLine(Math.min(focused.line, lastShownLine())));
   });
 
   // Recompute the active heading from the source line at the top of the reading
@@ -2513,6 +2570,7 @@
     function* geom() {
       for (const row of measured) {
         const line = Number(row.getAttribute("data-line"));
+        if (inFold(line)) return;
         if (Number.isFinite(line)) yield { line, bottom: row.getBoundingClientRect().bottom };
       }
     }
@@ -2524,8 +2582,10 @@
     if (!runs("headingTracking")) return;
     const el = scrollEl;
     if (!el) return;
-    // depend on the heading set so tracking re-arms after a version change
+    // depend on the heading set so tracking re-arms after a version change, and on the
+    // fold, which moves the plan under a still scroller
     void headings;
+    void foldedFrom;
     let raf = 0;
     // Returns whether the view had painted rows to measure.
     const update = () => {
@@ -2784,10 +2844,11 @@
   // reservations. Registered while the single-version view is mounted (i.e. an active
   // review), so they no-op with no review; the enabled guards mirror each control's
   // own availability — `d` toggles compare only when there are versions to compare,
-  // `s` flips the view only off compare, where its button shows,
-  // `/` opens search only on the search surfaces, and n/N cycle only while a
-  // search is committed. Mount-once: the closures read compareStore/surface/search*
-  // live at dispatch, so a version or view change never churns the registry.
+  // `s` flips the view only off compare, where its button shows, `f` opens and closes the
+  // detail only on a plan that marks one, `/` opens search only on the search surfaces,
+  // and n/N cycle only while a search is committed. Mount-once: the closures read
+  // compareStore/surface/search* live at dispatch, so a version or view change never churns
+  // the registry.
   $effect(() => {
     const offs: Array<() => void> = [];
     offs.push(
@@ -2801,6 +2862,11 @@
     offs.push(
       shortcuts.register(
         bind("actions.toggleSource", { run: togglePlanView, enabled: () => !showDiff }),
+      ),
+    );
+    offs.push(
+      shortcuts.register(
+        bind("actions.toggleDetail", { run: toggleDetail, enabled: () => fold !== null }),
       ),
     );
     // `/` opens the plan search (EXC-832). Plan-content only; not gated on the plan
@@ -2990,8 +3056,8 @@
   });
 
   // One library line annotation per anchored line — the saved comments, the open
-  // composer, and every retained scratch draft — so the library reserves an
-  // inline annotation row whose slot we fill with the card/composer/marker DOM
+  // composer, every retained scratch draft, and the fold's control — so the library
+  // reserves an inline annotation row whose slot we fill with their DOM
   // (see annotationSlot.ts). Comments anchor to their last line, so a multi-line
   // comment sits below its whole range; a scratch reserves its own row even on a
   // line with no saved comment. Memoized by the line set so an unchanged poll
@@ -3004,6 +3070,7 @@
       ...lineAnnotations.map((a) => a.endLine),
       ...(pending ? [pending.endLine] : []),
       ...scratches.map((s) => s.endLine),
+      ...(fold ? [fold.markLine] : []),
     ];
     const key = [...new Set(lines)].sort((a, b) => a - b).join(",");
     if (annoKey !== key) {
@@ -3021,10 +3088,36 @@
   // would just double the cue. A version switch swaps `host` (the SourceView
   // recreates on contentKey), and the action re-observes the new host and
   // re-measures so no stale rail survives.
-  const bracketSpans = $derived<BracketSpan[]>([
-    ...lineAnnotations.map((a) => ({ startLine: a.startLine, endLine: a.endLine })),
-    ...scratches.map((s) => ({ startLine: s.startLine, endLine: s.endLine })),
-  ]);
+  // A span's rail stops where a closed fold starts.
+  const bracketSpans = $derived<BracketSpan[]>(
+    [...lineAnnotations, ...scratches]
+      .filter((s) => !inFold(s.startLine))
+      .map((s) => ({ startLine: s.startLine, endLine: Math.min(s.endLine, lastShownLine()) })),
+  );
+
+  const previousVersion = $derived(review.versions.at(-2) ?? null);
+  const previousFold = memoLast(markedDetail);
+  const detailContents = $derived.by(() => {
+    if (fold === null) return null;
+    const plan = review.currentPlan;
+    const comments = commentIndex(annotations, scratches);
+    const previous = previousVersion && {
+      plan: previousVersion.plan,
+      fold: previousFold(previousVersion.plan),
+    };
+    const sections = tocSections(headings, plan, comments, previous?.plan ?? null);
+    return foldContents(fold, { plan, sections, comments, previous });
+  });
+  // What else the mark's annotation row holds: the control re-enters the row after a change
+  // here, since a row stacks its nodes in the order they arrive.
+  const markRowKey = $derived.by(() => {
+    const onMark = (s: { endLine: number }) => s.endLine === fold?.markLine;
+    return [
+      lineAnnotations.some(onMark),
+      pending && onMark(pending) ? pending.startLine : "",
+      ...draftMarkers.filter(onMark).map((s) => s.key),
+    ].join();
+  });
 </script>
 
 <!-- The plan's body row: the outline column, when it stands, then the surface the plan
@@ -3276,6 +3369,17 @@
           showCaps={showShortcutHints && capsShown}
         />
       {/snippet}
+      {#snippet detailControl()}
+        {#if detailContents}
+          <DetailFoldControl
+            open={detailOpen}
+            contents={detailContents}
+            since={previousVersion?.version ?? null}
+            {showShortcutHints}
+            onToggle={toggleDetail}
+          />
+        {/if}
+      {/snippet}
       <!-- Visual line-select affordance (EXC-790): while V mode is active, a quiet
            bottom-pinned chip names the two keys — c commits the selection to a
            comment, Esc cancels — rendered as shadcn Kbd keycaps. Shares the
@@ -3326,6 +3430,7 @@
           onTextComment={runs("textComments") ? commentOnRows : undefined}
           onCommentDrag={(anchor) => (dragAnchor = anchor)}
           selectText={selectingText}
+          {foldedFrom}
         />
         <!-- Before the chrome and slots, which the cited rows' band runs under. -->
         {#if citedRows}
@@ -3360,10 +3465,8 @@
             role="group"
             aria-label={`Comments on line ${slot.items[0]?.line}`}
             data-preview-slot={slot.line}
-            style:top={box ? `${box.top}px` : undefined}
-            style:left={box ? `${box.left}px` : undefined}
-            style:width={box ? `${box.width}px` : undefined}
-            style:padding-inline={box ? `${box.padStart}px ${box.padEnd}px` : undefined}
+            hidden={inFold(slot.line)}
+            style={slotStyle(box)}
             data-unmeasured={box ? undefined : ""}
             onpointerover={(e) => pointSlot(e.target)}
             onfocusin={(e) => focusSlot(e.target)}
@@ -3389,6 +3492,17 @@
             {/each}
           </div>
         {/each}
+        {#if foldSlot !== null}
+          {@const box = slotBoxes.get(foldSlot)}
+          <div
+            class="preview-slot"
+            data-preview-slot={foldSlot}
+            style={slotStyle(box)}
+            data-unmeasured={box ? undefined : ""}
+          >
+            {@render detailControl()}
+          </div>
+        {/if}
         {#if previewCursorBox}
           <div
             class="preview-cursor"
@@ -3486,6 +3600,7 @@
           currentMatchIndex={keyboardStore.searchIndex}
           {reflowedBlocks}
           selectText={selectingText}
+          {foldedFrom}
         />
         <!-- The comment-span bracket overlay: rounded gutter rails marking each
              comment's covered lines. It layers over the .diff-plan scroll content
@@ -3510,7 +3625,7 @@
              that pref governs keyboard-shortcut affordances, and this teaches a
              mouse gesture. Keyed on the kind — never on a value a poll tick changes
              — so the instance and its running ping survive a re-render. -->
-        {#each refHints as hint (hint.kind)}
+        {#each refHints.filter((h) => !inFold(h.line)) as hint (hint.kind)}
           <RefHintBadge
             kind={hint.kind}
             path={hint.span.path}
@@ -3554,10 +3669,16 @@
         {#each draftMarkers as scratch (scratch.key)}
           <div use:slotInto={{ host, line: scratch.endLine }}>{@render draftMarker(scratch)}</div>
         {/each}
+        {#if fold}
+          {#key markRowKey}
+            <div use:slotInto={{ host, line: fold.markLine }}>{@render detailControl()}</div>
+          {/key}
+        {/if}
         <!-- One-time hint: rendered last so it sticks to the bottom of the scroll
              viewport, reading as ambient guidance. Surfaces the drag-to-comment
-             gesture on first gutter hover, retired for good once the reviewer drags. -->
-        {#if hintVisible}
+             gesture on first gutter hover, retired for good once the reviewer drags. It
+             waits for a closed fold to open, since it would cover the fold's control. -->
+        {#if hintVisible && foldedFrom === null}
           <div class="drag-hint" role="note">Drag across lines to comment on a range — hold Shift to select text.</div>
         {/if}
         {@render visualHint()}
@@ -3609,7 +3730,7 @@
     activeLine={showDiff ? null : latchedLine}
     latchGlides={latchJump !== null}
     plan={review.currentPlan}
-    previous={review.versions.at(-2) ?? null}
+    previous={previousVersion}
     comments={commentIndex(annotations, scratches)}
     {showShortcutHints}
     onJump={placement === "float" ? pickFromFloat : pickHeading}
@@ -4244,6 +4365,11 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-chip);
     animation: readout-in var(--dur-state) var(--ease-out);
+  }
+
+  /* A tap's own mouseenter shows the hint, which would then take the tap's click. */
+  .drag-hint {
+    pointer-events: none;
   }
 
   @keyframes readout-in {

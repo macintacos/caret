@@ -53,6 +53,7 @@ export type SoundEvent =
   | "contentsOpen"
   | "breadcrumbOpen"
   | "compareToggled"
+  | "detailToggled"
   | "planSwitched"
   | "searchOpened"
   | "searchCommitted"
@@ -109,8 +110,9 @@ export const SOUND_MAP: Partial<Record<SoundEvent, SoundName>> = {
   contentsOpen: "select",
   breadcrumbOpen: "navigate",
   // Reading the plan differently: against another version, against another plan,
-  // or with the comments panel in or out.
+  // with its working detail open or closed, or with the comments panel in or out.
   compareToggled: "toggle",
+  detailToggled: "toggle",
   planSwitched: "navigate",
   commentsToggled: "toggle",
   // The search HUD, and visual line-select.

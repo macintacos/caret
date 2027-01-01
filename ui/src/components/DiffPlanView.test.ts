@@ -15,6 +15,7 @@ import {
   scratchKey,
 } from "$lib/diffview/commenting.ts";
 import type { FocusedStop } from "$lib/diffview/commentStops.ts";
+import { FOLD_START } from "$lib/foldStart.ts";
 import { flush as flushLog } from "$lib/log.ts";
 import { shortcuts } from "$lib/shortcuts/index.ts";
 
@@ -1504,5 +1505,121 @@ describe("DiffPlanView preview cursor", () => {
     await search(target, "beta");
     await until(() => band(target)?.getAttribute("data-line") === "7");
     expect(band(target)?.getAttribute("data-line")).toBe("7");
+  });
+});
+
+describe("DiffPlanView detail fold", () => {
+  // The italic line is 7; the folded part runs 8-13, its heading on 9.
+  const MARKED =
+    "# Plan\n\nDecide this.\n\n---\n\n*Detail.*\n\n## Drain\n\nStop the worker.\n\nThen wait.\n";
+  const marked = (over: Partial<ClientReview> = {}) =>
+    reviewFixture({ currentPlan: MARKED, ...over });
+
+  const control = (target: HTMLElement) =>
+    target.querySelector<HTMLButtonElement>("button[data-detail-fold]");
+  const state = (target: HTMLElement) => control(target)?.getAttribute("data-detail-fold") ?? null;
+  const foldedBlock = (target: HTMLElement) =>
+    target.querySelector(`.plan-preview > [${FOLD_START}]`)?.getAttribute("data-source-start") ??
+    null;
+  const press = (id: string) => {
+    const entry = shortcuts.list().find((e) => e.id === id);
+    if (entry?.run === undefined || entry.enabled?.() === false)
+      throw new Error(`${id} is not live`);
+    entry.run();
+  };
+
+  async function renderMarked(over: Record<string, unknown> = {}) {
+    const mounted = await renderSlots(MARKED, { review: marked(), ...over });
+    await until(() => control(mounted.target) != null);
+    return mounted;
+  }
+
+  test("opens folded after the italic line, under one control", async () => {
+    const { target } = await renderMarked();
+    expect(state(target)).toBe("closed");
+    expect(foldedBlock(target)).toBe("9");
+    expect(target.querySelectorAll("[data-detail-fold]").length).toBe(1);
+  });
+
+  test("folds the source view from the line after the italic line", async () => {
+    const { target } = render(DiffPlanView, props({ review: marked() }));
+    await until(() => (shadow(target)?.querySelectorAll(`[${FOLD_START}]`).length ?? 0) === 2);
+    const row = shadow(target)?.querySelector(`[data-content] > [${FOLD_START}]`);
+    expect(row?.getAttribute("data-line")).toBe("8");
+    expect(control(target)?.closest("[slot]")?.getAttribute("slot")).toBe("annotation-7");
+  });
+
+  test("a plan without the mark has no control and no key", async () => {
+    const { target } = await renderSlots("# Plan\n\nAll of it.\n");
+    await until(() => shortcuts.list().some((e) => e.id === "actions.toggleDetail"));
+    const entry = shortcuts.list().find((e) => e.id === "actions.toggleDetail");
+    expect(control(target) === null).toBe(true);
+    expect(entry?.enabled?.()).toBe(false);
+  });
+
+  test("a click and the key each open and close it", async () => {
+    const { target, flush } = await renderMarked();
+    control(target)?.click();
+    flush();
+    expect([state(target), foldedBlock(target)]).toEqual(["open", null]);
+    press("actions.toggleDetail");
+    flush();
+    expect([state(target), foldedBlock(target)]).toEqual(["closed", "9"]);
+  });
+
+  test("the choice holds for a new version and a reload, and another review opens folded", async () => {
+    const { target, flush, p } = await renderMarked();
+    press("actions.toggleDetail");
+    p.review = marked({ version: 2, currentPlan: `${MARKED}\nLonger.\n` });
+    flush();
+    expect(state(target)).toBe("open");
+
+    const reloaded = await renderMarked();
+    expect(state(reloaded.target)).toBe("open");
+    reloaded.p.review = marked({ id: "r2" });
+    reloaded.flush();
+    expect(state(reloaded.target)).toBe("closed");
+  });
+
+  test("comparing versions shows no fold", async () => {
+    const plans = [MARKED, `${MARKED}\nLonger.\n`];
+    const versions = plans.map((plan, i) => ({
+      version: i + 1,
+      plan,
+      annotations: [],
+      createdAt: i,
+    }));
+    const review = marked({ version: 2, currentPlan: plans[1], versions });
+    const { target, flush } = await renderMarked({ review });
+    target.querySelector<HTMLButtonElement>(".compare-toggle")?.click();
+    flush();
+    expect(control(target) === null).toBe(true);
+    expect(target.querySelector(`[${FOLD_START}]`) === null).toBe(true);
+  });
+
+  test("says what changed in it since the version before", async () => {
+    const plans = ["# Plan\n\nDecide this.\n", MARKED];
+    const versions = plans.map((plan, i) => ({
+      version: i + 1,
+      plan,
+      annotations: [],
+      createdAt: i,
+    }));
+    const review = marked({ version: 2, versions });
+    const { target } = await renderMarked({ review });
+    expect(state(target)).toBe("closed");
+    expect(control(target)?.textContent).toContain("New since v1");
+  });
+
+  test("the drag hint waits until the fold is open", async () => {
+    const { target, flush } = render(DiffPlanView, props({ review: marked() }));
+    await until(() => control(target) != null);
+    target.querySelector(".diff-plan")?.dispatchEvent(new MouseEvent("mouseenter"));
+    flush();
+    expect(target.querySelector(".drag-hint") === null).toBe(true);
+
+    control(target)?.click();
+    flush();
+    expect(target.querySelector(".drag-hint") === null).toBe(false);
   });
 });
