@@ -544,7 +544,9 @@ follow takes `--dur-state`, so the view lands with the cursor band's glide, and 
 held `j`/`k` retargets it every few frames a jump-length glide would leave the view
 trailing the cursor. Sharing the driver is also what stops them fighting — a follow
 landing inside a jump retargets that flight rather than being mistaken for a reader
-grabbing the scrollbar.
+grabbing the scrollbar. An iPhone Duo's current line glides on the same curve and the same
+two durations: a follow's for a key that steps, and a jump's for everything else. It
+drives its own frames (`lib/currentLine.ts`), because each one also draws the line.
 
 **The two tracks may meet, and there is exactly one way to do it.** A portalled surface
 that wants caret's timing sets `--tw-duration` and `--tw-ease` — the two custom properties
