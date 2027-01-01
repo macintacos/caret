@@ -1974,6 +1974,7 @@
   const keyboard = createPlanKeyboard(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
     headingLines: () => headings.map((h) => h.line),
+    lastLine: () => planLineCount,
     readingLine: () => topVisibleLine(),
     halfPage: cursorHalfPage,
     follow: (line) => api?.followCursorLine(line),
@@ -2088,6 +2089,7 @@
   const previewCursor = createPreviewCursor(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
     headingLines: () => headings.map((h) => h.line),
+    lastLine: () => planLineCount,
     halfPage: previewHalfPage,
     seed: () => {
       const geometry = previewGeometry();

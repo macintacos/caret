@@ -35,11 +35,15 @@ function build(
     focused?: FocusedStop | null;
     blocks?: SourceSpan[];
     ranks?: SlotRanks;
+    /** The last line above a closed fold: the lines past it are laid out nowhere. */
+    lastLine?: number;
   } = {},
 ) {
   let focusedStop = over.focused ?? null;
   const followedStops: CommentStop[] = [];
   const lines = VISUAL.slice(0, over.empty ? 0 : VISUAL.length);
+  const lastLine = over.lastLine ?? 8;
+  const shown = lines.filter((v) => v.line <= lastLine);
   const indexOf = (p: TextPoint) =>
     lines.findIndex((v) => v.line === p.line && v.column === p.column);
   const steps: number[] = [];
@@ -56,13 +60,15 @@ function build(
   const ranks = over.ranks ?? slotRanks(blocks, new Map());
   const geometry = {
     step: (from: TextPoint, count: number) =>
-      lines[Math.min(Math.max(indexOf(from) + count, 0), lines.length - 1)] as TextPoint,
+      shown[Math.min(Math.max(indexOf(from) + count, 0), shown.length - 1)] as TextPoint,
+    // Read off the source map, which holds the folded lines too.
     pointForLine: (line: number) => lines.find((v) => v.line >= line) ?? null,
-    last: () => lines.at(-1) ?? null,
+    last: () => shown.at(-1) ?? null,
   };
   const cursor = createPreviewCursor(store, {
     lines: () => TEXT.split("\n"),
     headingLines: () => [1, 6],
+    lastLine: () => lastLine,
     halfPage: () => 3,
     seed: () => {
       seeds.count++;
@@ -93,7 +99,8 @@ function build(
     slotAt: ranks.slotAt,
     slotEdge: (slot, edge) => {
       const gap = ranks.gapOf(slot);
-      return gap === undefined ? null : slotEdge(gap, edge, blocks, geometry);
+      const pointForLine = (line: number) => shown.find((v) => v.line >= line) ?? null;
+      return gap === undefined ? null : slotEdge(gap, edge, blocks, { ...geometry, pointForLine });
     },
   });
   return {
@@ -450,6 +457,51 @@ describe("comment stops on a block that renders no text", () => {
     const h = buildOn(onHr);
     h.cursor.moveCursor("up");
     expect(h.focused()).toEqual(onP);
+  });
+});
+
+describe("above a closed fold", () => {
+  // Lines 5-8 are folded: the heading on 6, and a comment on 8.
+  const comment = (id: string, line: number) => ({
+    line,
+    annotations: [{ id, startLine: line, endLine: line }],
+  });
+  const STOPS = deriveStops([comment("shown", 4), comment("folded", 8)], [], blockOf);
+  const onShown: FocusedStop = { ref: { kind: "comment", id: "shown" }, line: 4 };
+
+  test("the stepping motions stop at the last visual line on screen", () => {
+    for (const motion of ["down", "halfDown", "nextBlank", "bottom"] as const) {
+      const store = placed(at(3));
+      build(store, { lastLine: 4 }).cursor.moveCursor(motion);
+      expect(store.cursorPoint).toEqual(at(3));
+    }
+  });
+
+  test("j past the last visual line on screen reaches no comment in the fold", () => {
+    const h = build(placed(at(3)), { lastLine: 4, stops: STOPS.slice(1) });
+    h.cursor.moveCursor("down");
+    expect(h.focused() === null).toBe(true);
+  });
+
+  test("j off the last comment on screen stays on it, and k leaves it for the line above", () => {
+    const store = placed(at(3));
+    const h = build(store, { lastLine: 4, stops: STOPS, focused: onShown });
+    h.cursor.moveCursor("down");
+    expect(h.focused()).toEqual(onShown);
+    expect(store.cursorLine).toBe(4);
+    h.cursor.moveCursor("up");
+    expect(h.focused() === null).toBe(true);
+    expect(store.cursorPoint).toEqual(at(3));
+  });
+
+  test("the next heading and the next comment are reached inside the fold", () => {
+    const h = build(placed(at(3)), { lastLine: 4 });
+    h.cursor.moveCursor("nextHeading");
+    expect(h.jumps).toEqual([at(4)]);
+
+    const c = build(placed(at(3)), { lastLine: 4, stops: STOPS, focused: onShown });
+    c.cursor.stepComment(1);
+    expect(c.focused()).toEqual({ ref: { kind: "comment", id: "folded" }, line: 8 });
   });
 });
 

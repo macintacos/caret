@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { createPlanKeyboard, type PlanKeyboardStore } from "@/state/planKeyboard.svelte.ts";
 import { type CommentStop, deriveStops, type FocusedStop } from "$lib/diffview/commentStops.ts";
-import type { CursorMotion } from "$lib/diffview/lineCursor.ts";
+import { type CursorMotion, lineCountOf } from "$lib/diffview/lineCursor.ts";
 import { findMatches, type SearchMatch } from "$lib/diffview/planSearch.ts";
 import type { CursorPlacement } from "$lib/diffview/types.ts";
 import type { SoundEvent } from "$lib/sound.ts";
@@ -37,6 +37,7 @@ function build(
     reading?: number | null;
     headings?: number[];
     halfPage?: number;
+    lastLine?: number;
     matchesFor?: (query: string) => SearchMatch[];
     stops?: CommentStop[];
     focused?: FocusedStop | null;
@@ -65,6 +66,7 @@ function build(
     headingLines: () => headings,
     readingLine: () => reading,
     halfPage: () => halfPage,
+    lastLine: () => over.lastLine ?? lineCountOf(text.split("\n")),
     follow: (line) => followed.push(line),
     matchesFor: over.matchesFor ?? ((query) => findMatches(text.split("\n"), query)),
     followMatch: (m) => {
@@ -629,6 +631,63 @@ describe("comment stops", () => {
     expect(h.followedStops).toEqual([]);
     h.keyboard.moveCursor("nextBlank");
     expect(store.cursorLine).toBe(4);
+  });
+});
+
+describe("above a closed fold", () => {
+  // Lines 5-9 are folded: a heading on 7, and a comment on 4 and on 8.
+  const FOLDED = "# A\n\n## B\nbody\n\n\n## C\nmore\nlast\n";
+  const HEADINGS = [1, 3, 7];
+  const STOPS = deriveStops(
+    [
+      { line: 4, annotations: [{ id: "shown", startLine: 4, endLine: 4 }] },
+      { line: 8, annotations: [{ id: "folded", startLine: 8, endLine: 8 }] },
+    ],
+    [],
+    (line) => line,
+  );
+  const foldBuild = (stops: CommentStop[] = [], focused: FocusedStop | null = null) =>
+    build(store, { text: FOLDED, headings: HEADINGS, lastLine: 4, stops, focused });
+  const focusedId = (h: ReturnType<typeof build>) => {
+    const ref = h.focused()?.ref;
+    return ref?.kind === "comment" ? ref.id : null;
+  };
+
+  test("the stepping motions stop at the last line on screen", () => {
+    for (const motion of ["down", "halfDown", "nextBlank", "bottom"] as const) {
+      store.cursorLine = 4;
+      foldBuild().keyboard.moveCursor(motion);
+      expect(store.cursorLine).toBe(4);
+    }
+  });
+
+  test("j steps onto the last comment on screen and no further", () => {
+    store.cursorLine = 4;
+    const h = foldBuild(STOPS);
+    h.keyboard.moveCursor("down");
+    expect(focusedId(h)).toBe("shown");
+    h.keyboard.moveCursor("down");
+    expect(focusedId(h)).toBe("shown");
+    expect(store.cursorLine).toBe(4);
+  });
+
+  test("j past the last line on screen reaches no comment in the fold", () => {
+    store.cursorLine = 4;
+    const h = foldBuild(STOPS.slice(1));
+    h.keyboard.moveCursor("down");
+    expect(h.focused() === null).toBe(true);
+  });
+
+  test("the next heading and the next comment are reached inside the fold", () => {
+    store.cursorLine = 3;
+    const heading = foldBuild();
+    heading.keyboard.moveCursor("nextHeading");
+    expect(heading.jumped).toEqual([7]);
+
+    store.cursorLine = 4;
+    const comment = foldBuild(STOPS, { ref: { kind: "comment", id: "shown" }, line: 4 });
+    comment.keyboard.stepComment(1);
+    expect(focusedId(comment)).toBe("folded");
   });
 });
 

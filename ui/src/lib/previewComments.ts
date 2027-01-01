@@ -162,7 +162,8 @@ export function sameSlotGaps(
   return true;
 }
 
-/** The visual-line reads `slotEdge` needs. */
+/** The visual-line reads `slotEdge` needs, each over the lines on screen: a line in a closed
+ * fold has no point. */
 export type VisualLines = {
   pointForLine(line: number): TextPoint | null;
   step(p: TextPoint, count: number): TextPoint;

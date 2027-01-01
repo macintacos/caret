@@ -65,6 +65,9 @@ export interface PlanKeyboardDeps {
   lines(): string[];
   /** Heading source lines in ascending order (the `{`/`}`-adjacent motion targets). */
   headingLines(): number[];
+  /** The last line on screen: the plan's last, or the last above a closed fold. The
+   * stepping motions stop there; a heading or comment jump goes past it. */
+  lastLine(): number;
   /** The reading-position seed — the top-visible line, or null before the view paints. */
   readingLine(): number | null;
   /** Lines a half-page motion (Ctrl+d / Ctrl+u) covers — measured from the scroller. */
@@ -78,9 +81,9 @@ export interface PlanKeyboardDeps {
    * line; the preview also pins the cursor's column to the match, so it lands on the
    * match's visual line. */
   followMatch(match: SearchMatch): void;
-  /** Scroll `line` to the top of the view — the shared jump every navigation to an
-   * explicit place takes (a heading pick, a deep link), the counterpart to `follow`'s
-   * scrolloff-only nudge. */
+  /** Scroll `line` to the top of the view, opening a closed fold over it — the shared jump
+   * every navigation to an explicit place takes (a heading pick, a deep link), the
+   * counterpart to `follow`'s scrolloff-only nudge. */
   jump(line: number): void;
   /** Scroll the view so `line` rests at `where` — `zz`/`zt`/`zb`. */
   place(line: number, where: CursorPlacement): void;
@@ -103,7 +106,7 @@ export interface PlanKeyboardDeps {
   /** The hovered stop, owned by the host. */
   focusedStop(): FocusedStop | null;
   setFocusedStop(stop: FocusedStop | null): void;
-  /** Scroll `stop`'s card or marker into view. */
+  /** Scroll `stop`'s card or marker into view, opening a closed fold over it. */
   followStop(stop: CommentStop): void;
 }
 
@@ -202,6 +205,9 @@ export function createPlanKeyboard(store: PlanKeyboardStore, deps: PlanKeyboardD
     return focused == null ? -1 : stopIndex(stops, focused.ref);
   }
 
+  /** The stops `j`/`k` reach: those on screen. */
+  const shownStops = () => deps.stops().filter((s) => s.line <= deps.lastLine());
+
   function landOnLine(line: number): void {
     leaveStop();
     store.cursorLine = line;
@@ -209,8 +215,8 @@ export function createPlanKeyboard(store: PlanKeyboardStore, deps: PlanKeyboardD
 
   /** `j`/`k` off the hovered stop: to its slot's next stop, else past the slot. Reports
    * whether a stop was hovered. */
-  function stepFromStop(dir: 1 | -1, lineCount: number): boolean {
-    const stops = deps.stops();
+  function stepFromStop(dir: 1 | -1): boolean {
+    const stops = shownStops();
     const i = focusedIndex(stops);
     const stop = stops[i];
     if (stop == null) return false;
@@ -221,7 +227,7 @@ export function createPlanKeyboard(store: PlanKeyboardStore, deps: PlanKeyboardD
       return true;
     }
 
-    if (dir > 0 && stop.line >= lineCount) return true;
+    if (dir > 0 && stop.line >= deps.lastLine()) return true;
     const line = dir > 0 ? stop.line + 1 : stop.line;
     landOnLine(line);
     deps.follow(line);
@@ -231,7 +237,7 @@ export function createPlanKeyboard(store: PlanKeyboardStore, deps: PlanKeyboardD
   /** `j`/`k` from line `from` to `to`: the stop between them, if any. A `j` that cannot move
    * counts as reaching Infinity, so a comment on the last line stays reachable. */
   function stopBetween(from: number, to: number, dir: 1 | -1): CommentStop | undefined {
-    const stops = deps.stops();
+    const stops = shownStops();
     const end = dir > 0 && to === from ? Number.POSITIVE_INFINITY : to;
     return stops[crossedStop(stops, from, end, dir)];
   }
@@ -302,13 +308,12 @@ export function createPlanKeyboard(store: PlanKeyboardStore, deps: PlanKeyboardD
 
     moveCursor(motion) {
       const lines = deps.lines();
-      const lineCount = lineCountOf(lines);
       const dir = motion === "down" ? 1 : motion === "up" ? -1 : 0;
-      if (dir !== 0 && store.visualAnchor == null && stepFromStop(dir, lineCount)) return;
+      if (dir !== 0 && store.visualAnchor == null && stepFromStop(dir)) return;
 
       const line = resolveCursorLine(motion, {
         cursor: store.cursorLine,
-        lineCount,
+        lineCount: JUMP_MOTIONS.has(motion) ? lineCountOf(lines) : deps.lastLine(),
         headingLines: deps.headingLines(),
         blankLines: blankLinesOf(lines),
         halfPage: deps.halfPage(),
