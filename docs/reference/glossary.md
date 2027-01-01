@@ -122,3 +122,10 @@ The plan's Markdown as stored, with line numbers. Older pages call it the source
 
 One revision of a plan. Each Request changes produces a new one. Older pages call it a
 revision.
+
+## Working detail
+
+The part of a plan written for whoever carries it out, which a reviewer reads only to go
+deeper. A plan can mark where it starts, and the review page then opens with it folded.
+See
+[Show or hide the working detail](../how-to/read-a-plan.md#show-or-hide-the-working-detail).
