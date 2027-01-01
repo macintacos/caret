@@ -13,7 +13,13 @@ import {
 import { midOf, type PlanLines, type Span } from "$lib/planLines.ts";
 import type { TextPoint } from "$lib/planSourceMap.ts";
 import { type PlanTouch, watchPlanTouch } from "$lib/planTouch.ts";
-import { pageExtent, type ReadingPage, readingLineAt, scrollToRead } from "$lib/readingLine.ts";
+import {
+  edgeSpeed,
+  pageExtent,
+  type ReadingPage,
+  readingLineAt,
+  scrollToRead,
+} from "$lib/readingLine.ts";
 import { type Schedule, schedule } from "$lib/schedule.ts";
 
 /** How far into the gap beside the line a tap still counts as on it. */
@@ -32,8 +38,9 @@ export interface CurrentLineHost {
   readonly content: HTMLElement;
   /** The view's lines as now laid out. */
   readonly measureLines: () => PlanLines | null;
-  /** The line cursor. */
+  /** The line cursor, and a selection's other end. */
   readonly point: TextPoint | null;
+  readonly anchor: TextPoint | null;
   /** The line cursor is on a comment, which a scroll that no finger made leaves. */
   readonly commentFocused: boolean;
   /** A comment is being written, so the line waits for it. */
@@ -41,7 +48,8 @@ export interface CurrentLineHost {
   /** Whether a tap belongs to something over the plan. */
   readonly covered: () => boolean;
   readonly onLand: (p: TextPoint) => void;
-  /** Comments on the line. */
+  readonly onSelect: (p: TextPoint) => void;
+  /** Comments on the line, or on the selection. */
   readonly onComment: () => void;
 }
 
@@ -50,6 +58,9 @@ export interface DrawnLine {
   /** How far its middle stands from the reading position. */
   offset: number;
   height: number;
+  /** Under a held finger it keeps up with the selection. */
+  held: boolean;
+  selection: { top: number; height: number; count: number } | null;
 }
 
 /** A new layout's reading positions, the plan's height on screen, and how tall its content has
@@ -94,7 +105,9 @@ export interface CurrentLine {
   followPoint(): void;
   /** `followPoint` for a key that steps, whose glide is the cursor follow's shorter one. */
   follow(): void;
-  /** Comments on the line. */
+  /** Takes up a selection that started or ended. */
+  followAnchor(): void;
+  /** Comments on the line, or on the selection. */
   comment(): void;
 }
 
@@ -108,6 +121,7 @@ export function createCurrentLine(
   let width = 0;
   let height = 0;
   let page: ReadingPage = { first: 0, rest: 1 };
+  let anchorLine: Span | null = null;
 
   /** The line's middle, which lies between two lines while the plan moves. */
   let y = 0;
@@ -120,6 +134,7 @@ export function createCurrentLine(
   /** When the animation under way last drew. */
   let drawnAt = 0;
   let touching = false;
+  let holding = false;
   /** What made a scroll whose line has yet to be picked. */
   let unsettled: "finger" | "page" | null = null;
   let scrolling = false;
@@ -147,6 +162,7 @@ export function createCurrentLine(
     const first = top ? midOf(top) : 0;
     page = { first, rest: Math.max(first + 1, Math.round(height * READING_AT)) };
     view.lay({ page, height, extent: pageExtent(foot ? midOf(foot) : 0, height, page) });
+    anchorLine = host.anchor && (lines?.of(host.anchor) ?? null);
   }
 
   /** Draws the line where it is. At rest it takes its line's height, else a plain line's. */
@@ -156,7 +172,18 @@ export function createCurrentLine(
     view.draw({
       offset: y - readingLineAt(host.scroller.scrollTop, page),
       height: tall,
+      held: holding,
+      selection: selectionTo(tall),
     });
+  }
+
+  /** The selection's extent, its end being the line, `tall` px high. */
+  function selectionTo(tall: number): DrawnLine["selection"] {
+    const end = anchorLine && lines?.at(y);
+    if (!lines || !anchorLine || !end) return null;
+    const top = Math.min(anchorLine.top, y - tall / 2);
+    const bottom = Math.max(anchorLine.bottom, y + tall / 2);
+    return { top, height: bottom - top, count: lines.count(anchorLine, end) };
   }
 
   function scrollTo(top: number): void {
@@ -170,9 +197,9 @@ export function createCurrentLine(
     aim = null;
   }
 
-  /** Calls `step` every frame, with the ms since `start`, until it returns false or something
-   * else scrolls the plan. */
-  function animate(step: (elapsed: number) => boolean, start = clock.now()): void {
+  /** Calls `step` every frame, with the ms since `start` and since the last frame, until it
+   * returns false or something else scrolls the plan. */
+  function animate(step: (elapsed: number, dt: number) => boolean, start = clock.now()): void {
     drawnAt = start;
     written = host.scroller.scrollTop;
     const frame = (now: number) => {
@@ -182,7 +209,7 @@ export function createCurrentLine(
         return;
       }
       endMotion = clock.nextFrame(frame);
-      const more = step(Math.max(0, now - start));
+      const more = step(Math.max(0, now - start), Math.max(0, now - drawnAt));
       drawnAt = now;
       if (!more) stopMotion();
     };
@@ -250,7 +277,15 @@ export function createCurrentLine(
   /** Rests on the line nearest the reading position. The line cursor stays on a comment that
    * the page scrolled to. */
   function settle(): void {
-    if (unsettled === null || scrolling || touching || host.composing || endMotion !== null) return;
+    if (
+      unsettled === null ||
+      scrolling ||
+      touching ||
+      holding ||
+      host.composing ||
+      endMotion !== null
+    )
+      return;
     const line = nearestInView();
     if (!line) return;
     if (host.commentFocused && unsettled === "page") rest(line);
@@ -271,7 +306,7 @@ export function createCurrentLine(
     scrolling = true;
     cancelScrollEnd();
     cancelScrollEnd = clock.later(onScrollEnd, SCROLL_END_LATE_MS);
-    if (endMotion !== null || host.composing) return;
+    if (endMotion !== null || holding || host.composing) return;
     if (Math.abs(top - written) <= SCROLL_TAKEOVER_SLOP) return;
     written = Number.NaN;
     // A fold's own scroll, which the new layout puts right.
@@ -279,6 +314,28 @@ export function createCurrentLine(
     y = readingLineAt(top, page);
     if (touching || unsettled === null) unsettled = touching ? "finger" : "page";
     draw();
+  }
+
+  /** The selection's end goes to the line under the finger, and the plan scrolls on while
+   * the finger is near an edge. */
+  function holdAt(clientY: number): void {
+    const follow = () => {
+      const line = lines?.at(contentY(clientY));
+      if (line && midOf(line) !== y) land(line);
+    };
+    stopMotion();
+    follow();
+    const pace = edgeSpeed(clientY - host.scroller.getBoundingClientRect().top, height);
+    if (pace === 0) return;
+    let scroll = host.scroller.scrollTop;
+    const end = host.scroller.scrollHeight - height;
+    animate((_, dt) => {
+      scroll = Math.max(0, Math.min(end, scroll + pace * dt));
+      scrollTo(scroll);
+      follow();
+      draw(lines?.at(y));
+      return scroll > 0 && scroll < end;
+    });
   }
 
   /** Whether a press at content height `at`, nearest `pressedLine`, is on the current line or
@@ -319,9 +376,23 @@ export function createCurrentLine(
         goTo(line);
         return false;
       },
-      hold() {},
-      holdMove() {},
-      holdEnd() {},
+      hold(clientY) {
+        const line = host.covered() || host.composing ? null : lines?.pressed(clientY);
+        const p = line && lines?.startOf(line);
+        if (!line || !p) return;
+        holding = true;
+        land(line);
+        host.onSelect(p);
+      },
+      holdMove(clientY) {
+        if (holding) holdAt(clientY);
+      },
+      holdEnd() {
+        if (!holding) return;
+        holding = false;
+        const line = lines?.at(y);
+        if (line) goTo(line);
+      },
     };
     const release = watchPlanTouch(scroller, gestures, clock.later);
 
@@ -352,7 +423,7 @@ export function createCurrentLine(
     const gliding = aim;
     const resized = host.content.offsetWidth !== width || host.scroller.clientHeight !== height;
     measure();
-    if (host.composing || lines === null) return;
+    if (holding || host.composing || lines === null) return;
     // A swipe under way picks its own line, unless the fold has moved the plan under it.
     if (unsettled !== null && !resized) {
       y = readingLineAt(host.scroller.scrollTop, page);
@@ -392,7 +463,7 @@ export function createCurrentLine(
     const { point, composing } = host;
     const closed = waited && !composing;
     waited = composing;
-    if (composing || host.commentFocused || lines === null) return;
+    if (composing || host.commentFocused || holding || lines === null) return;
     if (point === null) place();
     else if (closed || !samePoint(point, landed)) {
       const line = lines.of(point);
@@ -403,12 +474,18 @@ export function createCurrentLine(
 
   const follow = () => followPoint(FOLLOW_ANIM_MS);
 
+  function followAnchor(): void {
+    anchorLine = host.anchor && (lines?.of(host.anchor) ?? null);
+    draw(lines?.at(y));
+  }
+
   return {
     listen,
     place,
     placeThen,
     followPoint,
     follow,
+    followAnchor,
     comment,
   };
 }

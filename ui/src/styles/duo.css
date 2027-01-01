@@ -237,6 +237,14 @@
   /* Room for the pane's rim and the ring around it above the first line. */
   --caret-header-gap: 3px;
 }
+/* A hold selects lines, so Safari raises no menu. planTouch.ts keeps it from selecting text. */
+:root[data-duo] .diff-plan[data-reading] :is(.plan-preview, .diffview) {
+  -webkit-touch-callout: none;
+}
+/* A comment in the source view stands inside the view. */
+:root[data-duo] .diff-plan[data-reading] [data-annotation-slot] {
+  -webkit-touch-callout: default;
+}
 /* ReadingLine.svelte sets how far past the last line the plan scrolls. */
 :root[data-duo] .diff-plan[data-reading]::after {
   content: none;

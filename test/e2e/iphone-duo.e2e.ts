@@ -96,6 +96,8 @@ const VIEWS = ["preview", "source"] as const;
 type View = (typeof VIEWS)[number];
 
 const readingLine = (page: Page) => page.locator("[data-reading-line]");
+const selection = (page: Page) => page.getByRole("group", { name: "Selected lines" });
+
 async function openIn(view: View, daemon: Daemon, page: Page, plan = PLAN): Promise<void> {
   await openPlan(daemon, page, plan);
   if (view === "preview") await showPreview(page);
@@ -763,6 +765,55 @@ for (const view of VIEWS) {
     });
   }
 
+  test(`a hold and its drag select the lines between, in ${view}`, async ({ daemon, page }) => {
+    await openIn(view, daemon, page);
+    const from = await pressPoint(inPlan(page, /^(# )?Plan$/));
+    const to = await pressPoint(sectionHeading(page, 1));
+    const hand = await finger(page);
+    const select = async () => {
+      await hand.down(from);
+      await expect(selection(page)).toContainText("1 line");
+      await hand.slide({ x: from.x, y: to.y });
+    };
+
+    await select();
+    // The preview has no line for the blank one between.
+    await expect(selection(page)).toContainText(view === "preview" ? "2 lines" : "3 lines");
+    await hand.up();
+    await selection(page).getByRole("button", { name: "Cancel" }).tap();
+    await expect(selection(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveCount(0);
+
+    await untilStill(() => scrolled(page));
+    await page.locator(PLAN_SURFACE).evaluate((el) => (el.scrollTop = 0));
+    await expect.poll(() => lineOffBy(page, inPlan(page, /^(# )?Plan$/))).toBeLessThan(12);
+    await select();
+    await hand.up();
+    // At once, while the plan still glides to bring the selection's end to its place.
+    await selection(page).getByRole("button", { name: "Comment" }).tap();
+    await expect(composer(page)).toContainText(/Lines 1\D3/);
+  });
+
+  // Safari reads a plan out a row at a time, and for each row walks past all text that can't be
+  // selected, so a plan that is so throughout takes it ten times as long.
+  test(`only the text under a finger is kept from selection, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    const selectable = (text: Locator) =>
+      text.evaluate((el) => getComputedStyle(el).userSelect !== "none");
+    const held = sectionHeading(page, 1);
+    expect(await selectable(held)).toBe(true);
+
+    const hand = await finger(page);
+    await hand.down(await pressPoint(held));
+    await expect.poll(() => selectable(held)).toBe(false);
+    await expect(selection(page)).toBeVisible();
+    await hand.up();
+    await expect.poll(() => selectable(held)).toBe(true);
+  });
+
   test(`the first and last lines of a plan can be reached, in ${view}`, async ({
     daemon,
     page,
@@ -796,6 +847,14 @@ for (const view of VIEWS) {
     await page.keyboard.press("]");
     await page.keyboard.press("]");
     expect(await lineOffBy(page, sectionHeading(page, 5))).toBeLessThan(12);
+    await page.keyboard.press("Shift+V");
+    await page.keyboard.press("j");
+    await expect(selection(page)).toContainText("2 lines");
+    await untilStill(() => scrolled(page));
+    await page.keyboard.press("j");
+    await expect(selection(page)).toContainText("3 lines");
+    await page.keyboard.press("c");
+    await expect(composer(page)).toContainText(/Lines 47\D49/);
   });
 
   test(`a comment that closes gives the line back at its reading position, in ${view}`, async ({
@@ -1046,6 +1105,23 @@ for (const [lines, pose] of [
     expect(leftmost).toBeGreaterThanOrEqual(plus.x + plus.width);
   });
 }
+
+test("the selection's keys fit a finger and show a keyboard's focus", async ({ daemon, page }) => {
+  await openIn("preview", daemon, page);
+  await page.keyboard.press("Shift+V");
+  const look = (key: Locator) =>
+    key.evaluate((el) => {
+      const { backgroundColor, boxShadow } = getComputedStyle(el);
+      return backgroundColor + boxShadow;
+    });
+  for (const name of ["Cancel", "Comment"]) {
+    const key = selection(page).getByRole("button", { name });
+    expect((await key.boundingBox())!.height).toBe(44);
+    const resting = await look(key);
+    await key.focus();
+    await expect.poll(() => look(key)).not.toBe(resting);
+  }
+});
 
 test("a wide table still pans sideways", async ({ daemon, page }) => {
   const cells = Array.from({ length: 9 }, (_, i) => `a_long_cell_number_${i}`).join(" | ");

@@ -2422,12 +2422,21 @@
   const currentPoint = $derived(
     surface === "preview" ? previewCursor.point() : startOfLine(keyboardStore.cursorLine),
   );
+  const selectionPoint = $derived(
+    surface === "preview" ? previewCursor.anchor() : startOfLine(keyboardStore.visualAnchor),
+  );
 
   /** The line cursor onto `p`, leaving any hovered comment. */
   function landReadingLine(p: TextPoint): void {
     if (focusedStop != null) onFocusStop(null);
     keyboardStore.cursorLine = p.line;
     if (surface === "preview") keyboardStore.cursorPoint = p;
+  }
+  const toggleSelection = () =>
+    (surface === "preview" ? previewCursor : keyboard).enterVisualMode();
+  function selectLines(): void {
+    keyboardStore.visualAnchor = null;
+    toggleSelection();
   }
 
   function previewRowAt(y: number): TextPoint | null {
@@ -3534,7 +3543,7 @@
            comment, Esc cancels — rendered as shadcn Kbd keycaps. Shares the
            drag-hint's chip chrome; the selection's own highlight already shows the range. -->
       {#snippet visualHint()}
-        {#if keyboardStore.visualAnchor != null && showShortcutHints}
+        {#if !duo && keyboardStore.visualAnchor != null && showShortcutHints}
           <div class="visual-hint" role="note">
             Selecting lines — <Kbd class="kbd-sm">c</Kbd> comment · <Kbd class="kbd-sm">Esc</Kbd> cancel
           </div>
@@ -3550,11 +3559,17 @@
             {measureLines}
             layoutRev={surface === "preview" ? previewLayoutRev : sourceLayoutRev}
             point={currentPoint}
+            anchor={selectionPoint}
             commentFocused={focusedStop != null}
             composing={pending != null}
             covered={() => floatOpen}
             onLand={landReadingLine}
+            onSelect={(p) => {
+              landReadingLine(p);
+              selectLines();
+            }}
             onComment={surface === "preview" ? previewCursor.comment : keyboard.commentCursorLine}
+            onCancel={toggleSelection}
           />
         {/key}
       {/if}
@@ -3761,7 +3776,7 @@
             if (range != null) retireDragHint();
             dragRange = range ?? undefined;
           }}
-          selectedRange={pending ?? visualSelection ?? null}
+          selectedRange={pending ?? (duo ? null : visualSelection) ?? null}
           cursorLine={duo || focusedStop ? null : keyboardStore.cursorLine}
           {searchMatches}
           currentMatchIndex={keyboardStore.searchIndex}

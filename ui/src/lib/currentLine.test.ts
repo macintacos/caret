@@ -84,12 +84,14 @@ function mountLine(frameMs = FRAME_MS) {
 
   const lines = planLines(spans, scroller);
   const landed: number[] = [];
+  const selected: number[] = [];
   const commented: number[] = [];
   const host: { -readonly [K in keyof CurrentLineHost]: CurrentLineHost[K] } = {
     scroller,
     content,
     measureLines: () => lines,
     point: null,
+    anchor: null,
     commentFocused: false,
     composing: false,
     covered: () => false,
@@ -97,6 +99,7 @@ function mountLine(frameMs = FRAME_MS) {
       host.point = p;
       landed.push(p.line);
     },
+    onSelect: (p) => selected.push(p.line),
     onComment: () => commented.push(host.point?.line ?? 0),
   };
 
@@ -126,11 +129,13 @@ function mountLine(frameMs = FRAME_MS) {
     host,
     line,
     landed,
+    selected,
     commented,
     pass,
     scroll,
     scrollEnd: () => scroller.dispatchEvent(new Event("scrollend")),
     press: (clientY = 300) => send("touchstart", clientY, true),
+    moveTo: (clientY: number) => send("touchmove", clientY, true),
     /** Far enough that the press is no longer a tap. */
     drag: () => send("touchmove", 200, true),
     lift: (clientY = 300) => send("touchend", clientY, false),
@@ -365,6 +370,24 @@ describe("a tap", () => {
     });
   }
 
+  test("on a line inside the selection moves its end there, and on its end comments", () => {
+    const { host, line, press, lift, pass, commented, landed, screenY } = mountLine();
+    host.anchor = { line: 1, column: 0 };
+    line.followAnchor();
+    for (const [target, comments] of [
+      [12, 0],
+      [6, 0],
+      [6, 1],
+    ] as const) {
+      pass(200);
+      press(screenY(target));
+      lift(screenY(target));
+      pass(1000);
+      expect(landed.at(-1)).toBe(target);
+      expect(commented).toHaveLength(comments);
+    }
+  });
+
   test("on a line further off brings that line to the reading position", () => {
     const { press, lift, pass, landed, commented, current, screenY } = mountLine();
     pass(200);
@@ -374,6 +397,46 @@ describe("a tap", () => {
     expect(landed.at(-1)).toBe(12);
     expect(current()).toBe(12);
     expect(commented).toEqual([]);
+  });
+});
+
+describe("a hold", () => {
+  /** A hold on line 5, just after it has started. */
+  const holdLine5 = () => {
+    const plan = mountLine();
+    plan.pass(200);
+    plan.press(plan.screenY(5));
+    plan.pass(400);
+    return plan;
+  };
+
+  test("selects from the line under the finger", () => {
+    const { selected, landed } = holdLine5();
+    expect(selected).toEqual([5]);
+    expect(landed.at(-1)).toBe(5);
+  });
+
+  test("moves the selection's end with the finger, and brings it to the reading position", () => {
+    const { moveTo, lift, pass, selected, landed, commented, current, screenY } = holdLine5();
+    moveTo(screenY(8));
+    expect(landed.at(-1)).toBe(8);
+    lift();
+    pass(1000);
+    expect(current()).toBe(8);
+    expect(selected).toEqual([5]);
+    expect(commented).toEqual([]);
+  });
+
+  test("scrolls the plan on while the finger is near its foot, the end staying under it", () => {
+    const { host, moveTo, pass, landed } = holdLine5();
+    moveTo(VIEW - 10);
+    pass(500);
+    const { scrollTop } = host.scroller;
+    expect(scrollTop).toBeGreaterThan(200);
+    expect(landed.at(-1)).toBe(lineAt(scrollTop + VIEW - 10));
+    moveTo(VIEW / 2);
+    pass(500);
+    expect(host.scroller.scrollTop).toBe(scrollTop);
   });
 });
 

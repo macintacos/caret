@@ -1,21 +1,26 @@
 <script lang="ts">
   // The plan's current line on an iPhone Duo. A swipe scrolls the plan under it, and it
   // keeps its height on screen; a tap on it comments, a tap elsewhere brings that line to
-  // it. currentLine.ts decides all of that; what moves every frame is written straight to the
-  // elements here.
+  // it, and a hold starts a selection that it ends. currentLine.ts decides all of that; what
+  // moves every frame is written straight to the elements here.
   import { untrack } from "svelte";
 
+  import { Button } from "$lib/components/ui/button/index.js";
   import { createCurrentLine, type CurrentLineHost } from "$lib/currentLine.ts";
 
   interface Props extends CurrentLineHost {
     /** Bumped whenever the lines may have moved. */
     layoutRev: number;
+    onCancel: () => void;
   }
   const props: Props = $props();
 
   let bandEl = $state<HTMLElement>();
   let faceEl = $state<HTMLElement>();
+  let selectionEl = $state<HTMLElement>();
   let extentEl = $state<HTMLElement>();
+  let selected = $state(0);
+  let viewHeight = $state(0);
   let page = $state.raw({ first: 0, rest: 1 });
 
   // The props object itself, whose fields currentLine.ts reads live.
@@ -23,12 +28,19 @@
   const line = createCurrentLine(props, {
     lay(layout) {
       page = layout.page;
+      viewHeight = layout.height;
       if (extentEl) extentEl.style.height = `${layout.extent}px`;
     },
-    draw({ offset, height }) {
+    draw({ offset, height, held, selection }) {
       if (!bandEl || !faceEl) return;
       bandEl.style.transform = `translateY(${offset}px)`;
+      bandEl.style.transition = held ? "none" : "";
       faceEl.style.height = `${height}px`;
+
+      if (!selectionEl || !selection) return;
+      selectionEl.style.transform = `translateY(${selection.top}px)`;
+      selectionEl.style.height = `${selection.height}px`;
+      selected = selection.count;
     },
   });
   export const { placeThen, follow } = line;
@@ -51,8 +63,16 @@
     void [props.point, props.composing, props.commentFocused];
     untrack(() => line.followPoint());
   });
+
+  $effect(() => {
+    void [props.anchor, selectionEl];
+    untrack(line.followAnchor);
+  });
 </script>
 
+{#if props.anchor}
+  <div class="selection" aria-hidden="true" bind:this={selectionEl}></div>
+{/if}
 <!-- Room for the last line to come up to the reading position. -->
 <div class="extent" bind:this={extentEl}></div>
 <div class="rail" class:waiting={props.composing}>
@@ -76,6 +96,15 @@
     </div>
   </div>
 </div>
+{#if props.anchor}
+  <div class="rail chip-rail">
+    <div class="chip" role="group" aria-label="Selected lines" style:--view="{viewHeight}px">
+      <span class="metric" role="status">{selected} {selected === 1 ? "line" : "lines"}</span>
+      <Button variant="secondary" class="float-chip" onclick={props.onCancel}>Cancel</Button>
+      <Button onclick={line.comment}>Comment</Button>
+    </div>
+  </div>
+{/if}
 
 <style>
   .rail {
@@ -153,6 +182,14 @@
     box-shadow: var(--glass-edge), var(--glass-cast);
   }
 
+  .selection {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    pointer-events: none;
+    background: var(--accent-wash);
+  }
+
   .plus {
     position: absolute;
     top: 50%;
@@ -178,5 +215,34 @@
   }
   .plus:active {
     background: var(--accent-face-press);
+  }
+
+  /* Over a code block's keys, which stand at 4 and come later in the page. */
+  .chip-rail {
+    z-index: 5;
+  }
+  .chip {
+    position: absolute;
+    top: calc(var(--view) - 44px - 1.25rem);
+    right: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.25rem 0.2rem 0.9rem;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-chip);
+  }
+  .chip .metric {
+    margin-inline-end: 0.5rem;
+  }
+  .chip :global(button) {
+    min-width: 44px;
+    height: 44px;
+    padding-inline: 0.8rem;
   }
 </style>
