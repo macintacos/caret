@@ -1762,6 +1762,7 @@
   function retryScrollTo(line: number): void {
     const a = api;
     if (a == null) return;
+    unfold(line);
     retryFrames(() => a.scrollToLine(line));
   }
 
@@ -1781,6 +1782,7 @@
       return;
     }
     if (!runs("commentThreads")) return;
+    unfold(line);
     if (surface === "preview") {
       retryFrames(() => revealPreviewSlot(line));
       return;
@@ -1810,8 +1812,9 @@
     jumpTo(line);
   }
 
-  /** Scrolls `line` to the reading offset on the surface on screen. */
+  /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold. */
   function jumpTo(line: number): void {
+    unfoldNow(line);
     if (surface !== "preview") {
       api?.scrollToLine(line);
       return;
@@ -1823,6 +1826,16 @@
   function setDetailOpen(open: boolean): void {
     detailOpen = open;
     rememberDetailOpen(reviewId, open);
+  }
+  /** Opens the fold if it hides `line`. */
+  function unfold(line: number): void {
+    if (inFold(line)) setDetailOpen(true);
+  }
+  /** `unfold` for an event handler about to measure `line`'s row. */
+  function unfoldNow(line: number): void {
+    if (!inFold(line)) return;
+    setDetailOpen(true);
+    flushSync();
   }
 
   // Closing it leaves nothing of the reader's inside: the cursor lands on the mark, and an
@@ -1844,6 +1857,13 @@
     const box = scrollEl?.querySelector("[data-detail-fold]")?.getBoundingClientRect();
     if (view && box && (box.top < view.top || box.bottom > view.bottom)) jumpTo(markLine);
   }
+
+  // A composer can open inside without a jump: App resumes a draft from its own dialogs.
+  // Untracked, since a new plan's fold arrives while `pending` still holds the old plan's line.
+  $effect(() => {
+    const line = pending?.endLine;
+    if (line !== undefined) untrack(() => unfold(line));
+  });
 
   function previewBlock(line: number): Element | null {
     const i = planPreview ? blockIndexForLine(planPreview.blocks, line) : null;
@@ -1913,6 +1933,7 @@
     const slug = takeHeadingSlug();
     const line = slug != null ? lineForSlug(headings, slug) : null;
     if (line != null) {
+      unfold(line);
       releasePlace();
       releasePlace = keepPlace(() => previewEl, () => previewBlock(line));
     }
@@ -1959,6 +1980,7 @@
   // to an explicit place does. A draft whose marker the open composer hides has no stop.
   function revealComment({ ref, line, via }: RevealTarget): void {
     capsShown = via === "key";
+    unfoldNow(line);
     if (ref.kind === "comment") commentKeyActions.expand(ref.id);
     const stop = stops[stopIndex(stops, ref)];
     if (stop) (surface === "preview" ? previewCursor : keyboard).enterStop(stop);
@@ -2038,6 +2060,7 @@
         ? (previewSearch?.find(query) ?? [])
         : findMatches(linkLayer.text.split("\n"), query),
     followMatch: (m) => {
+      unfoldNow(m.line);
       if (surface !== "preview") {
         api?.followCursorLine(m.line);
         return;
@@ -2066,6 +2089,7 @@
 
   // Measured after the flush, so a card the stop expands or lifts is read at its new size.
   function followStop(stop: CommentStop): void {
+    unfold(stop.line);
     const selector =
       stop.ref.kind === "comment"
         ? `[data-annotation-card="${CSS.escape(stop.ref.id)}"]`

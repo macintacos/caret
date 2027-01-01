@@ -8,6 +8,8 @@ import { logCapture } from "@ui/support/helpers.ts";
 import { render } from "@ui/support/mount.ts";
 import { reactiveProps } from "@ui/support/props.svelte.ts";
 import DiffPlanView from "@/components/DiffPlanView.svelte";
+import { setHeadingSlug } from "@/state/headingLink.ts";
+import { isDetailOpen } from "$lib/detailOpenPref.ts";
 import {
   type ComposerScratch,
   createSourceCommenting,
@@ -1521,12 +1523,15 @@ describe("DiffPlanView detail fold", () => {
   const foldedBlock = (target: HTMLElement) =>
     target.querySelector(`.plan-preview > [${FOLD_START}]`)?.getAttribute("data-source-start") ??
     null;
+  const draft = { key: scratchKey(11, 11), startLine: 11, endLine: 11, text: "half a thought" };
   const press = (id: string) => {
     const entry = shortcuts.list().find((e) => e.id === id);
     if (entry?.run === undefined || entry.enabled?.() === false)
       throw new Error(`${id} is not live`);
     entry.run();
   };
+
+  afterEach(() => setHeadingSlug(null));
 
   async function renderMarked(over: Record<string, unknown> = {}) {
     const mounted = await renderSlots(MARKED, { review: marked(), ...over });
@@ -1610,6 +1615,106 @@ describe("DiffPlanView detail fold", () => {
     expect(state(target)).toBe("closed");
     expect(control(target)?.textContent).toContain("New since v1");
   });
+
+  test("an outline pick inside it opens it, and one above it does not", async () => {
+    const { target, flush } = await renderMarked();
+    const pick = (name: string) => {
+      const rows = [...target.querySelectorAll<HTMLElement>(".plan-toc [data-command-item]")];
+      rows.find((row) => row.textContent?.includes(name))?.click();
+      flush();
+    };
+    await until(() => target.querySelector(".plan-toc [data-command-item]") != null);
+    pick("Plan");
+    expect(state(target)).toBe("closed");
+    pick("Drain");
+    expect(state(target)).toBe("open");
+  });
+
+  test("a comment revealed from the navigator opens it", async () => {
+    let reveal: ((target: unknown) => void) | undefined;
+    const { target, flush } = await renderMarked({
+      annotations: [{ id: "a", startLine: 11, endLine: 11, comment: "why?" }],
+      onExposeRevealComment: (r: (target: unknown) => void) => (reveal = r),
+    });
+    expect(target.querySelector<HTMLElement>('[data-preview-slot="11"]')?.hidden).toBe(true);
+    reveal?.({ ref: { kind: "comment", id: "a" }, line: 11, via: "click" });
+    flush();
+    expect(state(target)).toBe("open");
+    expect(target.querySelector<HTMLElement>('[data-preview-slot="11"]')?.hidden).toBe(false);
+  });
+
+  test("a search opens it once a hit inside is stepped to, not while typing", async () => {
+    const { target, flush } = await renderMarked();
+    press("actions.search");
+    await until(() => target.querySelector("input[aria-label='Search plan']") != null);
+    const field = target.querySelector<HTMLInputElement>("input[aria-label='Search plan']");
+    if (field === null) throw new Error("no search field");
+    field.value = "worker";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flush();
+    expect(state(target)).toBe("closed");
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    flush();
+    expect(state(target)).toBe("open");
+  });
+
+  test("a link to a heading inside it opens it", async () => {
+    setHeadingSlug("drain");
+    const { target } = await renderMarked();
+    expect(await until(() => state(target) === "open")).toBe(true);
+  });
+
+  test("the next-heading key passes the closed fold and opens it", async () => {
+    const { target, flush } = await renderMarked();
+    press("motion.bottom");
+    flush();
+    expect(state(target)).toBe("closed");
+    press("motion.nextHeading");
+    flush();
+    expect(state(target)).toBe("open");
+  });
+
+  test("closing it keeps an open composer's text as an unsent draft", async () => {
+    const { target, flush, commenting } = await renderMarked();
+    commenting.seed([draft]);
+    commenting.resume(draft.key);
+    flush();
+    await until(() => target.querySelector(".cm-content") != null);
+    press("actions.toggleDetail");
+    flush();
+    expect(state(target)).toBe("closed");
+    expect(commenting.scratches().map((s) => s.text)).toEqual(["half a thought"]);
+  });
+
+  test("resuming a draft inside it opens it", async () => {
+    const { target, flush, commenting } = await renderMarked();
+    commenting.seed([draft]);
+    flush();
+    expect(state(target)).toBe("closed");
+    commenting.resume(draft.key);
+    flush();
+    expect(state(target)).toBe("open");
+  });
+
+  for (const [arrival, next] of [
+    ["another review", { id: "r2" }],
+    ["a new version", { version: 2 }],
+  ] as const) {
+    test(`${arrival} opens folded while a composer is open on a line its fold hides`, async () => {
+      const unmarked = MARKED.replace("---\n\n*Detail.*", "First.\n\nSecond.");
+      const { target, flush, p, commenting } = await renderSlots(unmarked);
+      commenting.open({ start: 11, end: 11 });
+      flush();
+      await until(() => target.querySelector(".cm-content") != null);
+
+      p.review = marked(next);
+      flush();
+      await until(() => control(target) != null);
+
+      expect(state(target)).toBe("closed");
+      expect(isDetailOpen(p.review.id)).toBe(false);
+    });
+  }
 
   test("the drag hint waits until the fold is open", async () => {
     const { target, flush } = render(DiffPlanView, props({ review: marked() }));
