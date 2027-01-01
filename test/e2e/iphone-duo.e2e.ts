@@ -4,7 +4,7 @@
 // pure half: which device counts as a Duo, and that the Duo's styles reach no other.
 // narrow-regression.e2e.ts holds the layout any other phone takes at the same size.
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, ViewportSize } from "@playwright/test";
 
 import { commentTally } from "@test/e2e/support/chrome.ts";
 import { makeProject } from "@test/e2e/support/file-refs.ts";
@@ -93,7 +93,6 @@ const VIEWS = ["preview", "source"] as const;
 type View = (typeof VIEWS)[number];
 
 const readingLine = (page: Page) => page.locator("[data-reading-line]");
-
 async function openIn(view: View, daemon: Daemon, page: Page, plan = PLAN): Promise<void> {
   await openPlan(daemon, page, plan);
   if (view === "preview") await showPreview(page);
@@ -120,7 +119,33 @@ const inPlan = (page: Page, text: string | RegExp) =>
 /** A section's heading, which the source view draws with its marker. */
 const sectionHeading = (page: Page, n: number) => inPlan(page, new RegExp(`^(## )?Section ${n}$`));
 
+/** Pick a section in the outline's float, and wait for the line to reach its heading. */
+async function goToSection(page: Page, n: number): Promise<Locator> {
+  await outlineKey(page).tap();
+  await page.getByRole("option", { name: new RegExp(`^Section ${n}`) }).tap();
+  const heading = sectionHeading(page, n);
+  await expect.poll(() => lineOffBy(page, heading)).toBeLessThan(12);
+  return heading;
+}
+
 const scrolled = (page: Page) => page.locator(PLAN_SURFACE).evaluate((el) => el.scrollTop);
+
+/** Fold or unfold through `sizes`, and check `text` stays the current line. */
+async function expectLineHeld(
+  page: Page,
+  text: Locator,
+  sizes: readonly ViewportSize[],
+): Promise<void> {
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await expect
+      .poll(() => lineOffBy(page, text), { message: `lost at ${size.width}px` })
+      .toBeLessThan(12);
+    const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+    const line = (await readingLine(page).boundingBox())!;
+    expect((middle(line) - plan.y) / plan.height).toBeCloseTo(0.4, 1);
+  }
+}
 
 for (const [pose, size] of Object.entries(POSES)) {
   test(`the decision stands at the foot of the screen, ${pose}`, async ({ daemon, page }) => {
@@ -623,7 +648,66 @@ for (const view of VIEWS) {
     await expect.poll(() => lineOffBy(page, end)).toBeLessThan(12);
     await expect(composer(page)).toHaveCount(0);
   });
+
+  test(`the line goes where the outline and the keys send it, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    await goToSection(page, 4);
+
+    await page.keyboard.press("]");
+    await page.keyboard.press("]");
+    expect(await lineOffBy(page, sectionHeading(page, 5))).toBeLessThan(12);
+  });
+
+  test(`a comment that closes gives the line back at its reading position, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    const heading = await goToSection(page, 4);
+
+    await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+    await expect(composer(page)).toBeVisible();
+    await page.locator(PLAN_SURFACE).evaluate((el) => (el.scrollTop += 90));
+    await composer(page).getByRole("button", { name: "Discard" }).tap();
+    await expect(composer(page)).toHaveCount(0);
+    await expectLineHeld(page, heading, [CLOSED]);
+  });
 }
+
+for (const view of VIEWS) {
+  test(`the line keeps up with a held key, in ${view}`, async ({ daemon, page }) => {
+    await openIn(view, daemon, page);
+    await page.keyboard.press("j");
+    const before = await scrolled(page);
+    for (let repeat = 0; repeat < 25; repeat++) {
+      await page.keyboard.down("j");
+      // Two frames, about the pace of a held key.
+      await page.evaluate(
+        () => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))),
+      );
+    }
+    // Two lines at most still to come, where a line is at least 22px.
+    const atRelease = await scrolled(page);
+    await page.keyboard.up("j");
+    const settled = await untilStill(() => scrolled(page));
+    expect(settled).toBeGreaterThan(before + 300);
+    expect(settled - atRelease).toBeLessThan(90);
+  });
+}
+
+test("the crumb walk stops at the first crumb a closed phone shows", async ({ daemon, page }) => {
+  await openPlan(daemon, page);
+  await goToSection(page, 4);
+  const open = page.locator('.crumb-item [aria-expanded="true"]');
+  await page.keyboard.press("b");
+  await expect(open).toBeVisible();
+  await page.keyboard.press("h");
+  await expect(open).toBeVisible();
+  await expect(open).toContainText("Section 4");
+});
 
 test("the source view's header covers none of the first line's pane", async ({ daemon, page }) => {
   await openIn("source", daemon, page);
@@ -636,6 +720,55 @@ test("the source view's header covers none of the first line's pane", async ({ d
     expect((await readingLine(page).boundingBox())!.y - 0.5).toBeGreaterThanOrEqual(y + height);
   }
 });
+
+for (const view of VIEWS) {
+  test(`the line rests in view under a tall stack of comments, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const id = await daemon.seed({ plan: PLAN });
+    await daemon.putDraft(id, {
+      annotations: Array.from({ length: 12 }, (_, i) => ({
+        id: `ann-${i}`,
+        startLine: 1,
+        endLine: 1,
+        comment: "Why?",
+      })),
+    });
+    await page.goto("/");
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+    if (view === "preview") await showPreview(page);
+    await expect(readingLine(page)).toBeVisible();
+
+    const title = inPlan(page, /^(# )?Plan$/);
+    const next = sectionHeading(page, 1);
+    const surface = page.locator(PLAN_SURFACE);
+    const room = async () => (await surface.boundingBox())!.height;
+    const above = (await title.boundingBox())!;
+    const stack = (await next.boundingBox())!.y - above.y - above.height;
+    // The stack fills nine tenths of the plan, so the title is the nearer line, out of sight.
+    const height = CLOSED.height + Math.round(stack / 0.9 - (await room()));
+    await page.setViewportSize({ width: CLOSED.width, height });
+    await expect.poll(room).toBeCloseTo(stack / 0.9, -1);
+    // The line rests on the title, at its row's height inside a rim.
+    const rowBottom = () =>
+      readingLine(page).evaluate((el) => {
+        const { top, height } = el.getBoundingClientRect();
+        return top + height / 2 + Number.parseFloat(getComputedStyle(el).height) / 2;
+      });
+    const below = (await untilStill(rowBottom)) - (await surface.boundingBox())!.y;
+    // Up to a pixel of the title's row still shows.
+    await surface.evaluate((el, by) => (el.scrollTop = by), Math.ceil(below) - 1);
+    await pastScrollSettle(page);
+
+    const plan = (await surface.boundingBox())!;
+    await expect(next).toBeInViewport();
+    const line = (await readingLine(page).boundingBox())!;
+    expect(line.y).toBeGreaterThanOrEqual(plan.y);
+    expect(line.y + line.height).toBeLessThanOrEqual(plan.y + plan.height);
+  });
+}
 
 for (const [lines, pose] of [
   [5, "CLOSED"],

@@ -31,6 +31,7 @@
       faceEl.style.height = `${height}px`;
     },
   });
+  export const { follow } = line;
 
   $effect(line.listen);
 
@@ -44,6 +45,11 @@
   $effect(() => {
     void [props.layoutRev, props.content, bandEl, resizes, props.measureLines];
     untrack(line.place);
+  });
+
+  $effect(() => {
+    void [props.point, props.composing, props.commentFocused];
+    untrack(() => line.followPoint());
   });
 </script>
 

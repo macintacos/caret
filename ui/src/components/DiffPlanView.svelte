@@ -1878,6 +1878,7 @@
   /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold. */
   function jumpTo(line: number): void {
     unfoldNow(line);
+    if (duo) return;
     if (surface !== "preview") {
       api?.scrollToLine(line);
       return;
@@ -2111,13 +2112,22 @@
     lastQuery: "",
     searchClosing: false,
   });
+  /** `scroll`, except on a Duo, where ReadingLine follows the line cursor by itself and
+   * `moveOnDuo` is only for a move it should make differently. */
+  function scrollsPlan<A extends unknown[]>(
+    scroll: (...args: A) => void,
+    moveOnDuo = () => {},
+  ): (...args: A) => void {
+    return duo ? moveOnDuo : scroll;
+  }
+  const stepReadingLine = () => readingLine?.follow();
   const keyboard = createPlanKeyboard(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
     headingLines: () => headings.map((h) => h.line),
     lastLine: lastShownLine,
     readingLine: () => topVisibleLine(),
     halfPage: cursorHalfPage,
-    follow: (line) => api?.followCursorLine(line),
+    follow: scrollsPlan((line: number) => api?.followCursorLine(line), stepReadingLine),
     matchesFor: (query) =>
       surface === "preview"
         ? (previewSearch?.find(query) ?? [])
@@ -2125,14 +2135,14 @@
     followMatch: (m) => {
       unfoldNow(m.line);
       if (surface !== "preview") {
-        api?.followCursorLine(m.line);
+        if (!duo) api?.followCursorLine(m.line);
         return;
       }
       if (previewEl && previewSourceMap) openMatchDetails(previewEl, previewSourceMap, m);
       previewCursor.placeAt({ line: m.line, column: m.startCol });
     },
     jump: jumpTo,
-    place: (line, where) => api?.placeCursorLine(line, where),
+    place: scrollsPlan((line: number, where: CursorPlacement) => api?.placeCursorLine(line, where)),
     openComposer: openRange,
     focusField: focusSearchField,
     blur: () => (document.activeElement as HTMLElement | null)?.blur(),
@@ -2256,14 +2266,14 @@
       const geometry = previewGeometry();
       return geometry && lastVisualLine(geometry.root, geometry.map);
     },
-    follow: (p) => {
+    follow: scrollsPlan((p: TextPoint) => {
       const at = previewLineBox(p);
       if (at) followBox(at.scroller, at.box);
-    },
-    place: (p, where) => {
+    }, stepReadingLine),
+    place: scrollsPlan((p: TextPoint, where: CursorPlacement) => {
       const at = previewLineBox(p);
       if (at) placeBox(at.scroller, at.box, where);
-    },
+    }),
     jump: (p) => jumpTo(p.line),
     selection: (from, to) => {
       const geometry = previewGeometry();
@@ -2384,6 +2394,7 @@
   });
 
   // ----- The current line under a finger, on a Duo -----
+  let readingLine = $state<ReturnType<typeof ReadingLine>>();
   let sourceLayoutRev = $state(0);
   $effect(() => {
     if (!duo || !runs("readingLine") || surface === "preview" || host == null) return;
@@ -2694,6 +2705,10 @@
   $effect(() => {
     // Reading the surface re-arms (and re-seeds) tracking on the way back to source.
     if (!runs("headingTracking")) return;
+    if (duo && keyboardStore.cursorLine !== null) {
+      activeLine = activeHeadingLine(headings, keyboardStore.cursorLine);
+      return;
+    }
     const el = scrollEl;
     if (!el) return;
     // depend on the heading set so tracking re-arms after a version change, and on the
@@ -3516,6 +3531,7 @@
       {#if duo && runs("readingLine") && scrollEl && readingContent}
         {#key surface}
           <ReadingLine
+            bind:this={readingLine}
             scroller={scrollEl}
             content={readingContent}
             {measureLines}
