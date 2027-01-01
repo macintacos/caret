@@ -7,6 +7,7 @@ import { render } from "@ui/support/mount.ts";
 import { reactiveProps } from "@ui/support/props.svelte.ts";
 import SourceView from "$lib/diffview/SourceView.svelte";
 import type { SourceDocument, SourceViewOptions } from "$lib/diffview/types.ts";
+import { FOLD_START } from "$lib/foldStart.ts";
 
 // Mounts the real library under happy-dom: @pierre/diffs renders into a
 // shadow root attached to the wrapper's container div, so these assertions
@@ -90,5 +91,27 @@ describe("SourceView instance preservation", () => {
     // The old instance's DOM is gone — no stale content or duplicate views.
     await expectViewRecreated(() => shadow(target), pre, "revised text", "hello world");
     expect(shadow(target)?.querySelectorAll("pre")).toHaveLength(1);
+  });
+});
+
+describe("SourceView fold", () => {
+  const foldedLines = (target: HTMLElement) =>
+    [...(shadow(target)?.querySelectorAll(`[${FOLD_START}]`) ?? [])].map(
+      (row) => row.getAttribute("data-line") ?? row.getAttribute("data-column-number"),
+    );
+
+  test("folds the gutter and the text from a line, and opens both", async () => {
+    const props = reactiveProps<{
+      doc: SourceDocument;
+      contentKey: string;
+      foldedFrom: number | null;
+    }>({ doc, contentKey: "fold:v1", foldedFrom: 2 });
+    const { target, flush } = render(SourceView, props);
+    await until(() => foldedLines(target).length > 0);
+    expect(foldedLines(target)).toEqual(["2", "2"]);
+
+    props.foldedFrom = null;
+    flush();
+    expect(foldedLines(target)).toEqual([]);
   });
 });

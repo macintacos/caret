@@ -29,6 +29,7 @@
   } from "$lib/diffview/codeBlockScroll.ts";
   import { paintCardSelection, type SelectedLines } from "$lib/diffview/cardSelection.ts";
   import { selectionIn, selectionText } from "$lib/diffview/selectionCopy.ts";
+  import { foldRowsFrom } from "$lib/foldStart.ts";
   import { tagThematicBreakRows, thematicBreakLines } from "$lib/diffview/thematicBreaks.ts";
   import { type TableRange, syncTableCards, tableRanges } from "$lib/diffview/tables.ts";
   import { attachFenceLanguages } from "$lib/diffview/languages.ts";
@@ -137,6 +138,9 @@
     /** Shift is held: a press selects text rather than lines, so the body shows the
      * text cursor. */
     selectText?: boolean;
+    /** The 1-based line the closed fold hides the plan from; null or omitted hides
+     * nothing. */
+    foldedFrom?: number | null;
   }
 
   let {
@@ -162,6 +166,7 @@
     currentMatchIndex = -1,
     reflowedBlocks,
     selectText = false,
+    foldedFrom = null,
   }: Props = $props();
 
   // The container div is component markup, so the instance must not remove
@@ -501,6 +506,14 @@
     if (root != null) paintSearchHighlights(root, searchMirror, searchIndexMirror);
   });
 
+  // The closed fold, mirrored as the cursor is above.
+  let foldMirror: number | null = null;
+  $effect(() => {
+    foldMirror = foldedFrom;
+    const root = container?.shadowRoot;
+    if (root != null) foldRowsFrom(root, foldedFrom);
+  });
+
   // Rebuild the copied text from the selection's own rows (selectionCopy.ts), because
   // Chromium's serializer reads the layout tree and a blank source line has no line box
   // for it to find — a selection spanning two paragraphs would otherwise come back with
@@ -612,6 +625,8 @@
       // into their cards above, and the library marked them while they were still
       // flat, so this is what re-states the marks a re-card could not carry.
       paintCardSelection(root, selectionMirror);
+      // After the cards, since a fold that starts at one hides the whole card.
+      foldRowsFrom(root, foldMirror);
       cancelAnimationFrame(release);
       release = requestAnimationFrame(() => {
         if (raf === 0) container?.style.removeProperty("overflow-anchor");
@@ -624,8 +639,10 @@
     tag();
     // Scroll anchoring stays off from a repaint until the pass above has re-carded it: in
     // between, every card above the view is flat rows, and an anchor taken then shifts the
-    // plan by the cards' whole height difference.
+    // plan by the cards' whole height difference. The fold can't wait for that pass: the
+    // repainted rows would show for a frame.
     const hold = () => {
+      foldRowsFrom(root, foldMirror);
       container?.style.setProperty("overflow-anchor", "none");
       schedule();
     };

@@ -91,6 +91,12 @@ const CARET_OVERRIDES = `
     --caret-code-bar: 12px;
     --caret-gutter-divider: 2px;
   }
+  /* A closed fold (foldStart.ts): the first folded row and every one after it, in both
+     columns. Important, over the display: contents a gutter card carries inline. */
+  :is([data-gutter], [data-content]) > [data-fold-start],
+  :is([data-gutter], [data-content]) > [data-fold-start] ~ * {
+    display: none !important;
+  }
   /* The task-list box's side (EXC-860): a little under 1em, inside the row's line box
      rather than filling it. Em-relative so it tracks the type scale, as the three source
      columns it is drawn over do. PlanPreview.svelte's task box repeats it by value. */

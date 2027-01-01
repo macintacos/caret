@@ -9,6 +9,7 @@
   import type { FileRefSpan } from "$lib/diffview/fileRefs.ts";
   import { highlightTokens } from "$lib/diffview/highlight.ts";
   import { hideTooltip, showTooltip } from "$lib/diffview/linkInteractions.ts";
+  import { foldBlocksFrom } from "$lib/foldStart.ts";
   import { applyPreviewReflow, highlightPreviewCode } from "$lib/previewCode.ts";
   import type { TextPoint } from "$lib/previewLines.ts";
   import { type PreviewFileRef, tagPreviewFileRefs } from "$lib/previewRefs.ts";
@@ -41,6 +42,8 @@
     onCommentDrag?: (anchor: TextPoint | null) => void;
     /** Shift is held: the pointer selects text, so it shows the text cursor. */
     selectText?: boolean;
+    /** The 1-based line the closed fold hides the plan from; null hides nothing. */
+    foldedFrom?: number | null;
     /** The code blocks have taken their highlight, which lands after the text. */
     onHighlight?: () => void;
   }
@@ -56,8 +59,14 @@
     onTextComment,
     onCommentDrag,
     selectText = false,
+    foldedFrom = null,
     onHighlight,
   }: Props = $props();
+
+  $effect(() => {
+    void html;
+    if (root) foldBlocksFrom(root, foldedFrom);
+  });
 
   $effect(() => {
     void html;
@@ -292,6 +301,11 @@
   }
   .plan-preview :global(:is(table, thead, tbody, tfoot) > [data-preview-gap]) {
     display: table-row;
+  }
+  /* A closed fold (foldStart.ts): the first folded block and every one after it. */
+  .plan-preview > :global([data-fold-start]),
+  .plan-preview > :global([data-fold-start] ~ *) {
+    display: none;
   }
   /* A press selects rows, as a source row's does; Shift selects text. */
   .plan-preview[data-rows] {
