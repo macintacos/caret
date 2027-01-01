@@ -115,6 +115,8 @@ export interface CurrentLine {
   followAnchor(): void;
   /** Comments on the line, or on the selection. */
   comment(): void;
+  /** Where the line above a card at `cardTop` starts, both in the viewport. */
+  lineTopAbove(cardTop: number): number;
 }
 
 export function createCurrentLine(
@@ -566,6 +568,11 @@ export function createCurrentLine(
     draw(lines?.at(y));
   }
 
+  function lineTopAbove(cardTop: number): number {
+    const line = lines?.at(contentY(cardTop) - 1);
+    return line ? line.top - contentY(0) : cardTop;
+  }
+
   return {
     listen,
     place,
@@ -576,5 +583,6 @@ export function createCurrentLine(
     jump,
     followAnchor,
     comment,
+    lineTopAbove,
   };
 }

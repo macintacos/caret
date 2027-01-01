@@ -527,6 +527,54 @@ async function scrollAboveFoot(
   await pastScrollSettle(page);
 }
 
+/** Scroll the plan until `key`'s middle stands `above` px above the plan's foot, and tap it
+ * there. */
+async function tapAboveFoot(page: Page, key: Locator, above: number): Promise<void> {
+  const clearance = async () => {
+    const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+    return plan.y + plan.height - middle((await key.boundingBox())!);
+  };
+  await scrollAboveFoot(page, clearance, above);
+  const box = (await key.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+for (const view of VIEWS) {
+  for (const above of [20, 45]) {
+    test(`a tap on Discard ${above}px above the plan's foot discards, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openPlan(daemon, page);
+      await startTyping(page, view);
+      await tapAboveFoot(page, composer(page).getByRole("button", { name: "Discard" }), above);
+      await expect(composer(page)).toHaveCount(0);
+      await expect(approve(page)).toBeVisible();
+    });
+
+    test(`a tap on Comment ${above}px above the plan's foot comments, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openPlan(daemon, page);
+      await startTyping(page, view);
+      await page.keyboard.type("Why?");
+      await tapAboveFoot(page, composer(page).getByRole("button", { name: /^Comment/ }), above);
+      await expect(composer(page)).toHaveCount(0);
+      await expect(commentTally(page)).toHaveAccessibleName(/^1 /);
+      await expect(approve(page)).toBeVisible();
+    });
+  }
+}
+
+/** Has the browser report the height a keyboard leaves, as Safari does. */
+function reportViewHeight(page: Page, height: number): Promise<void> {
+  return page.evaluate((height) => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, value: height });
+    visualViewport?.dispatchEvent(new Event("resize"));
+  }, height);
+}
+
 /** Rest a finger on the composer, clear of its keys. */
 async function holdComposer(page: Page) {
   const label = (await composer(page).getByText(/^Line/).boundingBox())!;
@@ -1246,6 +1294,80 @@ test("the crumb walk stops at the first crumb a closed phone shows", async ({ da
   await page.keyboard.press("h");
   await expect(open).toBeVisible();
   await expect(open).toContainText("Section 4");
+});
+
+for (const view of VIEWS) {
+  for (const [pose, size, viewHeight] of [
+    ["closed", CLOSED, 311],
+    ["closed and sideways", CLOSED_SIDEWAYS, 172],
+  ] as const) {
+    test(`${pose}, a comment's keys and field stay clear of Safari's address pill, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openIn(view, daemon, page);
+      await page.setViewportSize(size);
+      await goToSection(page, 4);
+      await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+      await composer(page).getByRole("textbox").tap();
+      await reportViewHeight(page, viewHeight);
+
+      // The pill's own room for a finger starts this far above the height Safari reports.
+      const pill = viewHeight - 16;
+      const bottom = () =>
+        composer(page)
+          .getByRole("button", { name: "Discard" })
+          .evaluate((el) => el.getBoundingClientRect().bottom);
+      await expect.poll(bottom).toBeLessThanOrEqual(pill);
+      // Sideways, Safari pans the plan's header away too, which Chromium can't.
+      await expect(composer(page).getByRole("textbox")).toBeInViewport({ ratio: 0.7 });
+    });
+  }
+
+  test(`open, the comment and its line stay above the keyboard's bar, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page);
+    const heading = await goToSection(page, 4);
+    await page.setViewportSize(OPEN);
+    await expect.poll(() => lineOffBy(page, heading)).toBeLessThan(12);
+    await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+    await expect(composer(page)).toBeVisible();
+
+    // Safari reports the height above the keyboard's bar, and then the height above its keys.
+    const aboveBar = 380;
+    for (const height of [aboveBar, aboveBar + 68]) {
+      await reportViewHeight(page, height);
+    }
+    const bottom = () => composer(page).evaluate((el) => el.getBoundingClientRect().bottom);
+    await expect.poll(bottom).toBeLessThanOrEqual(aboveBar + 1);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+  });
+}
+
+// An unfold with the keyboard up has Safari report a height below zero, for as long as it stays up.
+test("a comment stays in view when Safari reports no height for it", async ({ daemon, page }) => {
+  await openIn("preview", daemon, page);
+  await goToSection(page, 4);
+  await page.setViewportSize(OPEN);
+  await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+  const top = () => composer(page).evaluate((el) => el.getBoundingClientRect().top);
+  const before = await untilStill(top);
+
+  await reportViewHeight(page, -132);
+  await expect.poll(top).toBeLessThan(before);
+  const pinned = await untilStill(top);
+  await expect(composer(page).getByRole("textbox")).toBeInViewport({ ratio: 0.9 });
+
+  // The next height it reports holds, with room for more than the field.
+  await reportViewHeight(page, 380);
+  await expect.poll(top).toBeGreaterThan(pinned + 20);
+  await untilStill(top);
+  await expect(composer(page).getByRole("button", { name: "Discard" })).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(composer(page).getByRole("textbox")).toBeInViewport({ ratio: 0.9 });
 });
 
 // Safari can, when the page was too busy to hear the two in turn.

@@ -6,6 +6,7 @@
   import { untrack } from "svelte";
 
   import { Button } from "$lib/components/ui/button/index.js";
+  import { keepComposerInView } from "$lib/composerReveal.ts";
   import { createCurrentLine, type CurrentLineHost } from "$lib/currentLine.ts";
 
   interface Props extends CurrentLineHost {
@@ -57,6 +58,31 @@
   $effect(() => {
     void [props.layoutRev, props.content, bandEl, resizes, props.measureLines];
     untrack(line.place);
+  });
+
+  $effect(() => {
+    if (!props.composing) return;
+    const { scroller } = props;
+    let kept: HTMLElement | null = null;
+    let release = () => {};
+    const keep = (card: HTMLElement | null) => {
+      if (card === null || card === kept) return;
+      release();
+      kept = card;
+      release = keepComposerInView(scroller, card, () =>
+        line.lineTopAbove(card.getBoundingClientRect().top),
+      );
+    };
+    // A new comment and the edit of a saved one can both be open.
+    const onFocus = ({ target }: FocusEvent) =>
+      keep(target instanceof Element ? target.closest<HTMLElement>(".composer") : null);
+
+    keep(scroller.querySelector<HTMLElement>(".composer"));
+    scroller.addEventListener("focusin", onFocus);
+    return () => {
+      release();
+      scroller.removeEventListener("focusin", onFocus);
+    };
   });
 
   $effect(() => {
