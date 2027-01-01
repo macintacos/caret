@@ -306,6 +306,51 @@ for (const [ways, variants] of Object.entries({
   });
 }
 
+const NESTED_PLAN = [
+  "# Caret development driver",
+  "## Filename references in plans",
+  PROSE.repeat(8).trim(),
+  "### Opening a reference from a preview",
+  PROSE.repeat(30).trim(),
+  "",
+].join("\n\n");
+
+for (const [pose, size] of Object.entries({ CLOSED, SPLIT_VIEW })) {
+  for (const section of ["Filename references", "Opening a reference"]) {
+    test(`every part of the breadcrumb can be read and pressed, ${pose}, in ${section}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openPlan(daemon, page, NESTED_PLAN);
+      await page.setViewportSize(size);
+      await showPreview(page);
+      await outlineKey(page).tap();
+      await page.getByRole("option", { name: new RegExp(`^${section}`) }).tap();
+
+      const trail = page.getByRole("navigation", { name: "Plan location" });
+      await expect(trail.locator('[aria-current="location"]')).toContainText(section);
+      await expect
+        .poll(() =>
+          trail.evaluate((el) =>
+            [...el.querySelectorAll("button")]
+              .filter((part) => part.checkVisibility({ visibilityProperty: true }))
+              .filter((part) => {
+                const { left, top, width, height } = part.getBoundingClientRect();
+                const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+                return width < 20 || !part.contains(hit);
+              })
+              .map((part) => part.textContent?.trim()),
+          ),
+        )
+        .toEqual([]);
+
+      // The outline still leads to the plan's title.
+      await outlineKey(page).tap();
+      await expect(page.getByRole("option", { name: /^Caret development driver/ })).toBeVisible();
+    });
+  }
+}
+
 test("closed, a long comment tally still stands clear of the verdicts", async ({
   daemon,
   page,

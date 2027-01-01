@@ -184,6 +184,23 @@
   }
 }
 
+/* ----- The plan's header ----- */
+
+/* Closed, the outline key takes the room the trail's first crumb needs, so below the top
+   level that crumb and its chevron go. The outline beside it leads to the same heading. */
+@media (max-width: 479px) {
+  :root[data-duo] .plan-breadcrumbs .crumb-item:first-child:not(:last-child) {
+    display: none;
+  }
+  /* Out of flow rather than gone, because the bar measures its first chevron to decide how
+     many levels fit. */
+  :root[data-duo] .plan-breadcrumbs .crumb-item:first-child + [data-slot="breadcrumb-separator"],
+  :root[data-duo] .plan-breadcrumbs .crumb-marker.elided + [data-slot="breadcrumb-separator"] {
+    position: absolute;
+    visibility: hidden;
+  }
+}
+
 /* ----- The outline ----- */
 
 /* Closed and sideways, the outline's float is taller than the plan. */

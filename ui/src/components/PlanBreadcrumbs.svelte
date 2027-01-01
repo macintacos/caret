@@ -335,7 +335,7 @@
   // The marker half needs none: it is rendered without `out:crumbOut`, so it never carries
   // the class. It CAN linger — a trail collapsing to one level destroys the depth-1 block
   // holding it — but only depth 0 survives then, and it sits before the marker, so a
-  // lingering marker is never `cells[open - 1]`.
+  // lingering marker is never before the open cell.
   function openPreviousCrumb(): boolean {
     const cells = [
       ...(barEl?.querySelectorAll<HTMLElement>(
@@ -343,8 +343,12 @@
       ) ?? []),
     ];
     const open = cells.findIndex((cell) => cell.querySelector('[aria-expanded="true"]') !== null);
-    const previous = cells[open - 1]?.querySelector<HTMLButtonElement>("button");
-    if (open < 1 || previous === undefined || previous === null) return false;
+    // A Duo hides the trail's first crumb while it is closed.
+    const previous = cells
+      .slice(0, Math.max(0, open))
+      .findLast((cell) => cell.checkVisibility())
+      ?.querySelector<HTMLButtonElement>("button");
+    if (previous === undefined || previous === null) return false;
     // `finally` rather than a plain reset: a throw out of either bits-ui handler
     // would latch the flag and leave the menu's close permanently unable to cancel
     // a run, which is a silent downgrade rather than a visible failure.
