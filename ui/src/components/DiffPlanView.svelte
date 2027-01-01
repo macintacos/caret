@@ -2076,7 +2076,8 @@
     if (ref.kind === "comment") commentKeyActions.expand(ref.id);
     const stop = stops[stopIndex(stops, ref)];
     if (stop) (surface === "preview" ? previewCursor : keyboard).enterStop(stop);
-    scrollStill(() => revealLine(line));
+    if (stop && readingLine) readingLine.goToComment();
+    else scrollStill(() => revealLine(line));
   }
 
   $effect(() => {
@@ -2198,16 +2199,28 @@
   // Measured after the flush, so a card the stop expands or lifts is read at its new size.
   function followStop(stop: CommentStop): void {
     unfold(stop.line);
-    const selector =
-      stop.ref.kind === "comment"
-        ? `[data-annotation-card="${CSS.escape(stop.ref.id)}"]`
-        : `[data-scratch-marker="${CSS.escape(stop.ref.key)}"]`;
     void tick().then(() => {
-      const el = scrollEl?.querySelector(selector);
+      const el = stopElement(stop.ref);
       scrollStill(() => {
         if (scrollEl && el) followStopBox(scrollEl, el.getBoundingClientRect());
       });
     });
+  }
+
+  /** A stop's card or marker. */
+  function stopElement(ref: StopRef): Element | null {
+    const selector =
+      ref.kind === "comment"
+        ? `[data-annotation-card="${CSS.escape(ref.id)}"]`
+        : `[data-scratch-marker="${CSS.escape(ref.key)}"]`;
+    return scrollEl?.querySelector(selector) ?? null;
+  }
+
+  function focusedCard(): Element | null {
+    if (focusedStop == null) return null;
+    // The preview draws a card at the plan's top until its slot is measured.
+    if (surface === "preview" && !slotBoxes.has(focusedStop.line)) return null;
+    return stopElement(focusedStop.ref);
   }
 
   /** The active surface's cursor onto `line`, leaving any hovered stop. */
@@ -3602,6 +3615,7 @@
             point={currentPoint}
             anchor={selectionPoint}
             commentFocused={focusedStop != null}
+            {focusedCard}
             composing={pending != null || openEdits > 0}
             covered={() => floatOpen}
             onLand={landReadingLine}

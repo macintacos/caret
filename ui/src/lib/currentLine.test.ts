@@ -93,6 +93,7 @@ function mountLine(frameMs = FRAME_MS) {
     point: null,
     anchor: null,
     commentFocused: false,
+    focusedCard: () => null,
     composing: false,
     covered: () => false,
     onLand(p) {
@@ -367,6 +368,19 @@ describe("a coast", () => {
     expect(landed).toEqual([]);
   });
 
+  test("gives way to a comment picked, whose line comes to the reading position", () => {
+    const { host, line, coast, landed, current, bandY } = flick();
+    host.point = { line: 20, column: 0 };
+    host.commentFocused = true;
+    line.goToComment();
+    coast(FRAME_MS);
+    line.place();
+    coast(1000);
+    expect(current()).toBe(20);
+    expect(bandY()).toBe(midOf(spans[19]!));
+    expect(landed).toEqual([]);
+  });
+
   for (const [second, move] of [
     [
       "jump",
@@ -449,6 +463,37 @@ describe("a coast", () => {
     coast(1000);
     expect(current()).toBe(30);
   });
+});
+
+describe("a picked comment whose card stands far below its line", () => {
+  // Line 40 stands at 858px to 880px down the plan.
+  for (const [where, card, scrollTop] of [
+    [
+      "stays whole in view, its line as near the reading position as that lets it",
+      [1100, 1200],
+      700,
+    ],
+    ["shows from its top when it is taller than the plan's height", [1100, 1900], 1100],
+  ] as const) {
+    test(where, () => {
+      const { host, line, pass, landed, bandY } = mountLine();
+      const [top, bottom] = card;
+      const el = document.createElement("div");
+      el.getBoundingClientRect = () =>
+        new DOMRect(0, top - host.scroller.scrollTop, 100, bottom - top);
+      host.focusedCard = () => el;
+      host.point = { line: 40, column: 0 };
+      host.commentFocused = true;
+      landed.length = 0;
+      line.goToComment();
+      pass(1000);
+      expect(host.scroller.scrollTop).toBe(scrollTop);
+      line.place();
+      expect(host.scroller.scrollTop).toBe(scrollTop);
+      expect(bandY()).toBe(midOf(spans[39]!));
+      expect(landed).toEqual([]);
+    });
+  }
 });
 
 test("a detail that opens in view leaves the plan where it is, and the line lands on the nearest line", () => {

@@ -44,7 +44,7 @@
       selected = selection.count;
     },
   });
-  export const { measure, placeThen, scrollStill, follow, jump, keepScroll } = line;
+  export const { measure, placeThen, scrollStill, follow, jump, goToComment, keepScroll } = line;
 
   $effect(line.listen);
 

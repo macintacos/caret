@@ -45,6 +45,8 @@ export interface CurrentLineHost {
   readonly anchor: TextPoint | null;
   /** The line cursor is on a comment, which a scroll that no finger made leaves. */
   readonly commentFocused: boolean;
+  /** That comment's card; null while it isn't laid out. */
+  readonly focusedCard: () => Element | null;
   /** A comment is being written, so the line waits for it. */
   readonly composing: boolean;
   /** Whether a tap belongs to something over the plan. */
@@ -113,6 +115,9 @@ export interface CurrentLine {
   follow(): void;
   /** `followPoint` for a pick, which can be of the very line that a swipe has just left. */
   jump(): void;
+  /** Goes to the line of the comment just picked, as far as keeps its card in view. The line
+   * cursor stays on the comment. */
+  goToComment(): void;
   /** Leaves the plan where it is through the layouts of a detail about to open, then settles
    * on the nearest line in view. */
   keepScroll(): void;
@@ -123,6 +128,9 @@ export interface CurrentLine {
   /** Where the line above a card at `cardTop` starts, both in the viewport. */
   lineTopAbove(cardTop: number): number;
 }
+
+/** What a glide ends on: the line, or the comment on it that the line cursor is on. */
+type Goal = "line" | "comment";
 
 export function createCurrentLine(
   host: CurrentLineHost,
@@ -141,7 +149,7 @@ export function createCurrentLine(
   /** The point the line last came to rest on, here or by the line cursor's own move. */
   let landed: TextPoint | null = null;
   /** Where a glide is bringing the line. */
-  let aim: TextPoint | null = null;
+  let aim: { point: TextPoint; goal: Goal } | null = null;
   /** Ends the animation under way; null with none. */
   let endMotion: (() => void) | null = null;
   /** When the animation under way last drew. */
@@ -251,12 +259,26 @@ export function createCurrentLine(
     host.onLand(p);
   }
 
+  /** The scroll that reads `line`, or the nearest one with the focused comment's card in
+   * view. A card taller than the view shows from its top. */
+  function scrollFor(line: Span, goal: Goal): number {
+    const read = scrollToRead(midOf(line), page);
+    const card = goal === "comment" ? host.focusedCard()?.getBoundingClientRect() : undefined;
+    if (!card) return read;
+    return Math.min(contentY(card.top), Math.max(read, contentY(card.bottom) - height));
+  }
+
+  function aimAt(line: Span, goal: Goal): void {
+    const point = lines?.startOf(line);
+    aim = point ? { point, goal } : null;
+  }
+
   /** Brings `line` to the reading position, the plan moving under the band. */
-  function goTo(line: Span, duration = SCROLL_ANIM_MS): void {
+  function goTo(line: Span, duration = SCROLL_ANIM_MS, goal: Goal = "line"): void {
     if (coasting()) {
       unsettled = null;
-      stopCoast(() => goTo(line, duration));
-      aim = lines?.startOf(line) ?? null;
+      stopCoast(() => goTo(line, duration, goal));
+      aimAt(line, goal);
       return;
     }
 
@@ -265,18 +287,19 @@ export function createCurrentLine(
     const start = endMotion === null ? clock.now() : drawnAt;
     stopMotion();
     unsettled = null;
-    const to = scrollToRead(midOf(line), page);
+    const to = scrollFor(line, goal);
     const from = host.scroller.scrollTop;
     const finish = () => {
       scrollTo(to);
-      land(line);
+      if (goal === "comment") rest(line);
+      else land(line);
     };
     if (Math.abs(to - from) < 1 || prefersReducedMotion()) {
       finish();
       return;
     }
 
-    aim = lines?.startOf(line) ?? null;
+    aimAt(line, goal);
     animate((elapsed) => {
       if (elapsed >= duration) {
         finish();
@@ -438,7 +461,7 @@ export function createCurrentLine(
   }
 
   function comment(): void {
-    const line = (aim && lines?.of(aim)) ?? lines?.at(y);
+    const line = (aim && lines?.of(aim.point)) ?? lines?.at(y);
     stopMotion();
     if (line) land(line);
     host.onComment();
@@ -524,15 +547,15 @@ export function createCurrentLine(
       else draw();
       return;
     }
-    const at = gliding ?? host.point;
+    const at = gliding?.point ?? host.point;
     const line = at ? lines.of(at) : lines.at(readingLineAt(host.scroller.scrollTop, page));
     if (!line) return;
     if (gliding) {
-      goTo(line);
+      goTo(line, SCROLL_ANIM_MS, gliding.goal);
       return;
     }
     unsettled = null;
-    scrollTo(scrollToRead(midOf(line), page));
+    scrollTo(scrollFor(line, host.commentFocused ? "comment" : "line"));
     if (at === null) {
       land(line);
       return;
@@ -574,6 +597,13 @@ export function createCurrentLine(
     followPoint();
   }
 
+  function goToComment(): void {
+    // So that a layout still to come places the line, should this one not have it.
+    unsettled = null;
+    const line = host.point && lines?.of(host.point);
+    if (line) goTo(line, SCROLL_ANIM_MS, "comment");
+  }
+
   function keepScroll(): void {
     stopMotion();
     unsettled = "page";
@@ -601,6 +631,7 @@ export function createCurrentLine(
     followPoint,
     follow,
     jump,
+    goToComment,
     keepScroll,
     followAnchor,
     comment,

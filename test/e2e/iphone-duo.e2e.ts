@@ -1510,20 +1510,55 @@ async function openCommentsList(view: View, daemon: Daemon, page: Page): Promise
   await commentTally(page).tap();
 }
 
-test("a coast gives way to a comment picked from the list", async ({ daemon, page }) => {
-  await openCommentsList("preview", daemon, page);
-  const row = page.locator("#comment-navigator").getByText("Why 14?");
-  await expect(row).toBeVisible();
-
-  await tapDuringCoast(page, sectionHeading(page, 1), row);
-  const card = page.locator('[data-annotation-card="ann-14"]');
-  await expect(card).toHaveClass(/focused/);
-  await untilStill(() => scrolled(page));
-  await expect(card).toBeInViewport();
-  await expect(card).toHaveClass(/focused/);
-});
-
 for (const view of VIEWS) {
+  test(`a coast gives way to a comment picked from the list, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openCommentsList(view, daemon, page);
+    const row = page.locator("#comment-navigator").getByText("Why 47?");
+    await expect(row).toBeVisible();
+
+    await tapDuringCoast(page, sectionHeading(page, 1), row);
+    const card = page.locator('[data-annotation-card="ann-47"]');
+    await expect(card).toHaveClass(/focused/);
+    await untilStill(() => scrolled(page));
+    await expect.poll(() => lineOffBy(page, sectionHeading(page, 5))).toBeLessThan(12);
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await expect(card).toHaveClass(/focused/);
+  });
+
+  test(`closed and sideways, a picked comment shows whole under others on its line, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const id = await daemon.seed({ plan: PLAN });
+    await daemon.putDraft(id, {
+      annotations: [1, 2, 3, 4, 5, 6].map((n) => ({
+        id: `ann-${n}`,
+        startLine: 47,
+        endLine: 47,
+        comment: `Why ${n}?`,
+      })),
+    });
+    await page.goto("/");
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+    if (view === "preview") await showPreview(page);
+    await page.setViewportSize(CLOSED_SIDEWAYS);
+    await expect(readingLine(page)).toBeVisible();
+
+    await commentTally(page).tap();
+    await page.locator("#comment-navigator").getByText("Why 6?").tap();
+    const card = page.locator('[data-annotation-card="ann-6"]');
+    await expect(card).toHaveClass(/focused/);
+    await pastScrollSettle(page);
+    await untilStill(() => scrolled(page));
+    // The browser rounds a scroll to whole pixels.
+    await expect(card).toBeInViewport({ ratio: 0.98 });
+    expect(await lineOffBy(page, sectionHeading(page, 5))).toBeLessThan(12);
+  });
+
   test(`comments picked from the list one after another each keep the focus, in ${view}`, async ({
     daemon,
     page,
