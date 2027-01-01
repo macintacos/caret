@@ -5,6 +5,7 @@
 import { indexAtReadingZone } from "$lib/diffview/scroll.ts";
 import { shownCount } from "$lib/foldStart.ts";
 import { type Box, contentOrigin, defaultReader, type RectReader } from "$lib/geometry.ts";
+import { midOf, nearestSpan, type PlanLines, type Span } from "$lib/planLines.ts";
 import type { SourceSpan } from "$lib/planMarkdown.ts";
 import type { PlanSourceMap, TextPoint } from "$lib/planSourceMap.ts";
 
@@ -76,8 +77,6 @@ function blockOf(root: Element, node: Node): Element | null {
   while (child !== null && child.parentNode !== root) child = child.parentNode;
   return child instanceof Element ? child : null;
 }
-
-const midOf = (box: Box): number => (box.top + box.bottom) / 2;
 
 /** The first offset from `from` in `node` whose character has a rect, with that rect. */
 function nextLaidOut(node: Text, from: number, read: RangeRects): [number, Box | undefined] {
@@ -606,4 +605,99 @@ export function rowAt(
     own.length > 0 ? own : (textBlockFrom(block, 1, read) ?? textBlockFrom(block, -1, read))?.lines;
   const line = lines?.find((l) => y >= l.top && y < l.bottom) ?? nearest(lines ?? [], y);
   return line === undefined ? null : map.textPoint(...lineStart(line, read));
+}
+
+interface LaidOutPreview {
+  root: Element;
+  scroller: HTMLElement;
+  map: PlanSourceMap;
+  lineHeight: number;
+}
+
+/** The preview's visual lines by where they lie, each as tall as its band. The blocks are
+ * measured at once, and a block's lines the first time one is asked for. */
+export function previewPlanLines(
+  { root, scroller, map, lineHeight }: LaidOutPreview,
+  read: { rects: RangeRects; rect: RectReader } = { rects: clientRects, rect: defaultReader },
+): PlanLines {
+  const originNow = () => contentOrigin(scroller, read.rect(scroller)).top;
+  const origin = originNow();
+  const children = [...root.children];
+  const blocks = children.map((el): Span => {
+    const { top, bottom } = read.rect(el);
+    return { top: top - origin, bottom: bottom - origin };
+  });
+
+  /** A block's lines. `visual` holds window positions, which are right at `measuredOrigin`
+   * alone. */
+  type Measured = { visual: VisualLine[]; measuredOrigin: number; spans: Span[] };
+  const measured = new Map<number, Measured>();
+  const linesIn = (block: number) => {
+    const known = measured.get(block);
+    if (known !== undefined) return known;
+
+    const measuredOrigin = originNow();
+    const visual = visualLines(children[block] as Element, read.rects);
+    const spans = visual.map((line) => {
+      const pad = padTo(lineHeight, line);
+      return { top: line.top - pad - measuredOrigin, bottom: line.bottom + pad - measuredOrigin };
+    });
+    const lines = { visual, measuredOrigin, spans };
+    measured.set(block, lines);
+    return lines;
+  };
+
+  type Place = { block: number; index: number; span: Span };
+  /** The lines of the first block with text from `block` on, going `step` at a time. */
+  const linesFrom = (block: number, step: 1 | -1): Place[] => {
+    for (let b = block; b >= 0 && b < blocks.length; b += step) {
+      const { spans } = linesIn(b);
+      if (spans.length > 0) return spans.map((span, index) => ({ block: b, index, span }));
+    }
+    return [];
+  };
+  const placeAt = (y: number): Place | null => {
+    const block = nearestSpan(blocks, y);
+    if (block === -1) return null;
+    const here = linesIn(block).spans.map((span, index) => ({ block, index, span }));
+    const near = [...linesFrom(block - 1, -1), ...here, ...linesFrom(block + 1, 1)];
+    return (
+      near[
+        nearestSpan(
+          near.map((p) => p.span),
+          y,
+        )
+      ] ?? null
+    );
+  };
+  const at = (y: number) => placeAt(y)?.span ?? null;
+
+  return {
+    lineHeight,
+    at,
+    pressed: (clientY) => (rowAt(root, map, clientY) ? at(clientY - originNow()) : null),
+    of(point) {
+      const box = visualLineBox(root, map, point);
+      return box && at(midOf(box) - originNow());
+    },
+    startOf(line) {
+      const place = placeAt(midOf(line));
+      if (place === null) return null;
+      const { visual, measuredOrigin } = linesIn(place.block);
+      const drawn = visual[place.index];
+      if (drawn === undefined) return null;
+      const top = drawn.top - measuredOrigin + originNow();
+      return map.textPoint(...lineStart({ ...drawn, top }, read.rects));
+    },
+    count(a, b) {
+      const [from, to] = [
+        placeAt(Math.min(midOf(a), midOf(b))),
+        placeAt(Math.max(midOf(a), midOf(b))),
+      ];
+      if (from === null || to === null) return 0;
+      let count = to.index - from.index + 1;
+      for (let block = from.block; block < to.block; block++) count += linesIn(block).spans.length;
+      return count;
+    },
+  };
 }

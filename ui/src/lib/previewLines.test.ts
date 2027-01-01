@@ -15,6 +15,7 @@ import {
   lineAfter,
   linesBand,
   pointForLine,
+  previewPlanLines,
   type RangeRects,
   readingPoint,
   rowAt,
@@ -727,5 +728,65 @@ describe("rowAt", () => {
   test("is null when nothing renders text", () => {
     const { root, map } = mount("");
     expect(rowAt(root, map, 5)).toBe(null);
+  });
+});
+
+describe("previewPlanLines", () => {
+  const mountLines = (text: string, width: number, scroller = document.createElement("div")) => {
+    const { root, map } = mount(text);
+    const g = grid(root, width);
+    const inWindow = (box: Box): Box => ({
+      ...box,
+      top: box.top - scroller.scrollTop,
+      bottom: box.bottom - scroller.scrollTop,
+    });
+    // The grid gives each block its foot alone; here every block also starts where the last ends.
+    const rect: RectReader = (el) => {
+      const before = el.previousElementSibling;
+      const top = before && root.contains(before) ? g.rect(before).bottom : 0;
+      return inWindow({ ...g.rect(el), top });
+    };
+    return previewPlanLines(
+      { root, scroller, map, lineHeight: ROW },
+      {
+        rects: (range) => g.read(range).map(inWindow),
+        rect: (el) => (el === scroller ? { top: 0, bottom: 0, left: 0, right: 0 } : rect(el)),
+      },
+    );
+  };
+
+  test("a height finds the line of wrapped text there, and the line its place in the source", () => {
+    const lines = mountLines(`${LONG}\n\ntail\n`, 20);
+    const second = lines.at(15);
+    expect(second).toEqual({ top: 10, bottom: 20 });
+    expect(lines.startOf(second!)).toEqual({ line: 1, column: 20 });
+  });
+
+  test("a line keeps its place in the source as the plan scrolls", () => {
+    const scroller = document.createElement("div");
+    const lines = mountLines(`${LONG}\n`, 20, scroller);
+    const first = lines.at(5)!;
+    for (const top of [20, 0]) {
+      scroller.scrollTop = top;
+      expect(lines.startOf(first)).toEqual({ line: 1, column: 0 });
+    }
+  });
+
+  test("past the end is the last line", () => {
+    const lines = mountLines(`${LONG}\n\ntail\n`, 20);
+    expect(lines.startOf(lines.at(900)!)).toEqual({ line: 3, column: 0 });
+  });
+
+  test("counts the lines between two across blocks, in either order", () => {
+    const lines = mountLines(`${LONG}\n\ntail\n`, 20);
+    const first = lines.at(0)!;
+    const last = lines.at(900)!;
+    // LONG wraps to three rows of 20.
+    expect(lines.count(first, last)).toBe(4);
+    expect(lines.count(last, first)).toBe(4);
+  });
+
+  test("has no line when nothing renders text", () => {
+    expect(mountLines("", 20).at(5)).toBe(null);
   });
 });
