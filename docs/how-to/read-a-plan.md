@@ -106,6 +106,11 @@ Click the button to open the outline over the plan. While you compare, it lists 
 sections that changed, each with its line count, and clicking one takes you to the change.
 Leaving compare mode restores the outline.
 
+On an iPhone Duo, tap the button to open the outline, and tap **Filter headings** to type.
+With the phone open and held sideways, the outline stands beside the plan, unless you have
+hidden it, until you open a file. The file then takes the right half of the screen, and
+closing it brings the outline back.
+
 ## Peek at a section
 
 To see a section without leaving your place, rest the pointer on its heading in the
