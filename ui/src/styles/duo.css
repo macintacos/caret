@@ -136,6 +136,13 @@
   }
 }
 
+/* While the reader types in the plan's pane or the outline column, the keyboard covers half
+   the screen, and the bar gives the plan its room. lib/duoTyping.ts says when. */
+:root[data-duo][data-typing] .status-bar,
+:root[data-duo][data-typing] .topbar .actions {
+  display: none;
+}
+
 /* The comments list opens above the tally that opens it. */
 @media (min-width: 640px) {
   :root[data-duo] .comment-navigator {
@@ -181,6 +188,9 @@
   }
   :root[data-duo] .topbar .actions + .bell-slot {
     margin-left: 0;
+  }
+  :root[data-duo][data-typing] .shell > .topbar {
+    display: none;
   }
 }
 

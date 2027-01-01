@@ -482,6 +482,38 @@ test("open, the comments list opens above the tally that opens it", async ({ dae
   }
 });
 
+test("the bottom bar steps aside while a comment is typed", async ({ daemon, page }) => {
+  await openCommentedPlan(daemon, page, 1);
+  const discardSaved = page.getByRole("button", { name: "Discard comment" }).first();
+  await showPreview(page);
+  await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+  // Safari gives the composer's field the focus as it opens. Chromium's emulated tap takes it
+  // back, so this taps the field.
+  await composer(page).getByRole("textbox").tap();
+  await expect(approve(page)).toBeHidden();
+  await expect(commentTally(page)).toBeHidden();
+  // Only the bar goes: a saved comment keeps its keys.
+  await expect(discardSaved).toBeVisible();
+
+  await composer(page).getByRole("button", { name: "Discard" }).tap();
+  await expect(approve(page)).toBeVisible();
+  await expect(commentTally(page)).toBeVisible();
+});
+
+/** Open the composer partway down the plan, and put the cursor in its field. */
+async function startTyping(page: Page, view: View): Promise<Locator> {
+  if (view === "preview") await showPreview(page);
+  const surface = page.locator(PLAN_SURFACE);
+  await surface.evaluate((el) => (el.scrollTop = el.scrollHeight / 3));
+  await pastScrollSettle(page);
+  await readingLine(page).getByRole("button", { name: "Add a comment" }).tap();
+  const field = composer(page).getByRole("textbox");
+  await field.tap();
+  await expect(field).toBeFocused();
+  await expect(approve(page)).toBeHidden();
+  return field;
+}
+
 /** Scroll the plan until `clearance`, how far something stands above its foot, is `above` px. */
 async function scrollAboveFoot(
   page: Page,
@@ -494,6 +526,47 @@ async function scrollAboveFoot(
   // A tap on a plan that has just moved only stops it.
   await pastScrollSettle(page);
 }
+
+const WAYS_OUT: Record<string, (page: Page, field: Locator) => Promise<void>> = {
+  "loses focus": (_, field) => field.blur(),
+  "is left with Escape": async (page) => {
+    await page.keyboard.press("Escape");
+    await expect(composer(page)).toBeVisible();
+  },
+  "gives way to another review": async (page) => {
+    await page.getByRole("button", { name: "Switch review" }).tap();
+    await page.getByRole("menuitem", { name: /Another plan/ }).tap();
+    await expect(page.locator(PLAN_SURFACE)).toContainText("Another plan");
+  },
+};
+for (const [way, leave] of Object.entries(WAYS_OUT)) {
+  test(`the bottom bar returns when the field ${way}`, async ({ daemon, page }) => {
+    await openPlan(daemon, page);
+    await daemon.seed({ plan: "# Another plan\n" });
+    await expect(page.getByRole("button", { name: "Switch review" })).toBeVisible();
+    const field = await startTyping(page, "preview");
+
+    await leave(page, field);
+    await expect(approve(page)).toBeVisible();
+    await expect(commentTally(page)).toBeVisible();
+  });
+}
+
+test("the bottom bar returns when the browser takes a field off the page without a word", async ({
+  daemon,
+  page,
+}) => {
+  // Safari sends no focusout then. Chromium does, so this keeps it from the page.
+  await page.addInitScript(() => {
+    const hush = (event: Event) => event.stopImmediatePropagation();
+    for (const type of ["blur", "focusout"]) window.addEventListener(type, hush, true);
+  });
+  await openPlan(daemon, page);
+  await startTyping(page, "preview");
+
+  await composer(page).evaluate((el) => el.remove());
+  await expect(approve(page)).toBeVisible();
+});
 
 test("a tap just inside the next table row moves the line there", async ({ daemon, page }) => {
   const rows = Array.from({ length: 30 }, (_, i) => `| Row ${i + 1} | x |`);
@@ -523,6 +596,62 @@ test("a tap just inside the next table row moves the line there", async ({ daemo
   }
   await tapRow(5, "bottom");
   await expect(composer(page)).toBeVisible();
+});
+
+test("the bottom bar returns while the window is away and hides again with the cursor", async ({
+  daemon,
+  page,
+}) => {
+  await openPlan(daemon, page);
+  const field = await startTyping(page, "preview");
+  // Playwright keeps its page focused, so this sends what a browser sends: the field loses and
+  // regains the focus while it stays the page's active element.
+  const send = (type: "focusout" | "focusin", windowType: "blur" | "focus") =>
+    field.evaluate(
+      (el, [type, windowType]) => {
+        el.dispatchEvent(new FocusEvent(type, { bubbles: true, composed: true }));
+        window.dispatchEvent(new FocusEvent(windowType));
+      },
+      [type, windowType] as const,
+    );
+  await send("focusout", "blur");
+  await expect(approve(page)).toBeVisible();
+  await send("focusin", "focus");
+  await expect(approve(page)).toBeHidden();
+  await field.blur();
+  await expect(approve(page)).toBeVisible();
+});
+
+test("the bottom bar steps aside for the fields in the plan's pane and its outline column alone", async ({
+  daemon,
+  page,
+}) => {
+  await openCommentedPlan(daemon, page, 2);
+  await page.setViewportSize(OPEN);
+
+  await page.getByRole("button", { name: "Search", exact: true }).tap();
+  await expect(approve(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(approve(page)).toBeVisible();
+
+  await outlineKey(page).tap();
+  const filter = page.getByRole("combobox", { name: /outline|heading/i });
+  await filter.tap();
+  await expect(filter).toBeFocused();
+  await expect(approve(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(filter).toHaveCount(0);
+
+  await commentTally(page).tap();
+  const search = page.locator("#comment-navigator").locator("input");
+  await search.tap();
+  await expect(search).toBeFocused();
+  await expect(approve(page)).toBeVisible();
+  await page.getByRole("button", { name: "Close comments" }).tap();
+
+  await page.setViewportSize(OPEN_SIDEWAYS);
+  await page.getByRole("complementary", { name: "Outline" }).locator("input").tap();
+  await expect(approve(page)).toBeHidden();
 });
 
 test("closed and sideways, one row holds both bars", async ({ daemon, page }) => {
@@ -1569,6 +1698,10 @@ for (const [device, sizes] of Object.entries(OTHER_DEVICES)) {
       await expect(readingLine(page)).toHaveCount(0);
       await sectionHeading(page, 1).tap();
       await expect(composer(page)).toContainText("Line 3");
+      const field = composer(page).getByRole("textbox");
+      await field.tap();
+      await expect(field).toBeFocused();
+      await expect(page.locator("html")).not.toHaveAttribute("data-typing");
     });
   });
 }
