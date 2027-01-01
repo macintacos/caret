@@ -86,6 +86,9 @@ export interface CurrentLine {
   listen(): () => void;
   /** Measures a new layout, and puts the line back at the reading position in it. */
   place(): void;
+  /** Places the line for a layout already made, then lets `scroll` move the plan, and the
+   * line with it. */
+  placeThen(scroll: () => void): void;
   /** Goes where a key, a search or the outline moved the line cursor, or back to the line
    * that a comment held until it closed. */
   followPoint(): void;
@@ -375,6 +378,16 @@ export function createCurrentLine(
     rest(line);
   }
 
+  function placeThen(scroll: () => void): void {
+    place();
+    const from = host.scroller.scrollTop;
+    scroll();
+    if (host.scroller.scrollTop === from) return;
+    y = readingLineAt(host.scroller.scrollTop, page);
+    const line = lines?.at(y);
+    if (line) land(line);
+  }
+
   function followPoint(duration = SCROLL_ANIM_MS): void {
     const { point, composing } = host;
     const closed = waited && !composing;
@@ -393,6 +406,7 @@ export function createCurrentLine(
   return {
     listen,
     place,
+    placeThen,
     followPoint,
     follow,
     comment,

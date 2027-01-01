@@ -455,6 +455,19 @@ test("open, the comments list opens above the tally that opens it", async ({ dae
   }
 });
 
+/** Scroll the plan until `clearance`, how far something stands above its foot, is `above` px. */
+async function scrollAboveFoot(
+  page: Page,
+  clearance: () => Promise<number>,
+  above: number,
+): Promise<void> {
+  const by = above - (await clearance());
+  await page.locator(PLAN_SURFACE).evaluate((el, px) => (el.scrollTop += px), by);
+  await expect.poll(async () => Math.abs((await clearance()) - above)).toBeLessThan(2);
+  // A tap on a plan that has just moved only stops it.
+  await pastScrollSettle(page);
+}
+
 test("a tap just inside the next table row moves the line there", async ({ daemon, page }) => {
   const rows = Array.from({ length: 30 }, (_, i) => `| Row ${i + 1} | x |`);
   await openIn(
@@ -571,6 +584,87 @@ test("open and sideways, a file takes the outline's place and meets the plan at 
     await proj.cleanup();
   }
 });
+
+/** Scroll the plan until its first file reference stands `above` px above the plan's foot. */
+async function scrollRefAboveFoot(page: Page, above: number) {
+  const surface = page.locator(PLAN_SURFACE);
+  const ref = surface.locator("[data-file-ref]").first();
+  await expect(ref).toBeAttached();
+  /** How far the reference's foot sits above the plan's. */
+  const clearance = async () => {
+    const planBounds = (await surface.boundingBox())!;
+    const tokenBounds = (await ref.boundingBox())!;
+    return planBounds.y + planBounds.height - (tokenBounds.y + tokenBounds.height);
+  };
+  await scrollAboveFoot(page, clearance, above);
+  return { ref, clearance };
+}
+
+for (const above of [10, 40]) {
+  test(`closed, a first tap on a reference ${above}px above the plan's foot opens its file`, async ({
+    daemon,
+    page,
+  }) => {
+    const proj = await makeProject({ "src/cache.ts": "export const cache = new Map();\n" });
+    try {
+      // At the line's start, because the source runs off the closed screen.
+      const plan = PLAN.replace("## Section 5\n\n", "## Section 5\n\nSee `src/cache.ts`. ");
+      await openPlan(daemon, page, plan, proj.dir);
+      const { ref } = await scrollRefAboveFoot(page, above);
+      const token = (await ref.boundingBox())!;
+      await page.touchscreen.tap(token.x + token.width / 2, token.y + token.height / 2);
+      await expect(page.locator("[data-file-drawer]")).toBeVisible();
+    } finally {
+      await proj.cleanup();
+    }
+  });
+}
+
+for (const view of VIEWS) {
+  for (const above of [10, 40]) {
+    test(`open and sideways, a reference ${above}px above the plan's foot stays in sight as its file opens, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      const proj = await makeProject({ "src/cache.ts": "export const cache = new Map();\n" });
+      try {
+        const plan = PLAN.replace(
+          "## Section 5\n\n",
+          `## Section 5\n\n${PROSE.repeat(4)}It lives in \`src/cache.ts\`. `,
+        );
+        await openPlan(daemon, page, plan, proj.dir);
+        await page.setViewportSize(OPEN_SIDEWAYS);
+        if (view === "preview") await showPreview(page);
+        const { ref, clearance } = await scrollRefAboveFoot(page, above);
+        await pastScrollSettle(page);
+
+        // The lowest the reference sinks in any frame as the file opens.
+        await ref.evaluate((token, selector) => {
+          const record = window as unknown as { lowest: number };
+          record.lowest = Number.POSITIVE_INFINITY;
+          const foot = document.querySelector(selector)!;
+          const sample = () => {
+            const gap = foot.getBoundingClientRect().bottom - token.getBoundingClientRect().bottom;
+            record.lowest = Math.min(record.lowest, gap);
+            requestAnimationFrame(sample);
+          };
+          sample();
+        }, PLAN_SURFACE);
+        await ref.tap();
+        await expect(page.locator("[data-file-drawer]")).toBeVisible();
+        const rested = await untilStill(clearance);
+        expect(rested).toBeGreaterThanOrEqual(0);
+        expect(
+          await page.evaluate(() => (window as unknown as { lowest: number }).lowest),
+        ).toBeGreaterThanOrEqual(0);
+        const pane = (await page.locator(PLAN_SURFACE).boundingBox())!;
+        expect((await ref.boundingBox())!.y).toBeGreaterThanOrEqual(pane.y);
+      } finally {
+        await proj.cleanup();
+      }
+    });
+  }
+}
 
 for (const view of VIEWS) {
   test(`folding and unfolding keeps the current line, in ${view}`, async ({ daemon, page }) => {

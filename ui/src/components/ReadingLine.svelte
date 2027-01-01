@@ -31,7 +31,7 @@
       faceEl.style.height = `${height}px`;
     },
   });
-  export const { follow } = line;
+  export const { placeThen, follow } = line;
 
   $effect(line.listen);
 

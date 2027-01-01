@@ -948,6 +948,8 @@
       cancelDrawerClose();
       filePreview = next;
     });
+    // ReadingLine's own move for the new layout could push the reference out of sight.
+    readingLine?.placeThen(revealOpenedToken);
   }
 
   // The directory reference whose tree is open (EXC-918), plus the clicked
@@ -1437,7 +1439,8 @@
   // plan on every frame. The scroll is instant because the lane is already
   // animating, and a competing smooth scroll reads as two motions. The lane takes its
   // room in the layout pass that docks it, so one write has all the room it needs.
-  $effect(() => {
+  $effect(revealOpenedToken);
+  function revealOpenedToken(): void {
     const token = filePreview?.token;
     const edge = drawerEdge;
     if (token === undefined || !token.isConnected) return;
@@ -1454,7 +1457,7 @@
       margin: REVEAL_MARGIN_BOTTOM,
     });
     if (delta !== 0) scroller.scrollTop += delta;
-  });
+  }
 
   const baseText = $derived(compare.planFor(review.versions, compareStore.baseVersion));
   const targetText = $derived(compare.planFor(review.versions, compareStore.targetVersion));
