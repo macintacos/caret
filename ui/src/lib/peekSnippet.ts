@@ -4,6 +4,7 @@
 // relies on neither view virtualizing, so every row of a section is in the DOM.
 
 import { markWhenLoaded } from "$lib/diffview/inlineImages.ts";
+import { FOLD_START } from "$lib/foldStart.ts";
 
 /** A section's 1-based, inclusive source lines. */
 export interface SnippetLines {
@@ -11,8 +12,9 @@ export interface SnippetLines {
   to: number;
 }
 
-// A live row's passing state, which the copy must not freeze.
-const ROW_STATE = ["data-hovered", "data-selected-line", "data-caret-cursor"];
+// A live row's passing state, which the copy must not freeze. A closed fold's mark goes too,
+// so the peek shows a folded section.
+const ROW_STATE = ["data-hovered", "data-selected-line", "data-caret-cursor", FOLD_START];
 
 /**
  * The source view's rows for `lines`, gutter and all, in a shadow root that wears the
@@ -78,6 +80,7 @@ export function previewSnippet(root: HTMLElement, lines: SnippetLines): HTMLElem
   );
   copy.append(...blocks.map(deep));
   for (const gap of copy.querySelectorAll("[data-preview-gap]")) gap.remove();
+  copy.querySelector(`[${FOLD_START}]`)?.removeAttribute(FOLD_START);
   hideFailedImages(copy);
   // `indeterminate` is a property, so no clone carries it.
   for (const box of copy.querySelectorAll<HTMLInputElement>('input[data-task="slashed"]')) {

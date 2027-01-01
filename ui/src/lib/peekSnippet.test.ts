@@ -1,6 +1,7 @@
 import "@ui/support/setup.ts";
 import { describe, expect, test } from "bun:test";
 
+import { FOLD_START, markFoldStart } from "$lib/foldStart.ts";
 import { previewSnippet, sourceSnippet } from "$lib/peekSnippet.ts";
 
 function el(tag: string, attrs: Record<string, string> = {}, text = ""): HTMLElement {
@@ -113,6 +114,15 @@ describe("sourceSnippet", () => {
     expect(marked).toBeNull();
   });
 
+  test("shows a section a closed fold hides", () => {
+    const { host, content } = sourceView();
+    const gutter = content.previousElementSibling as Element;
+    for (const column of [gutter, content]) markFoldStart(column, column.children[2] ?? null);
+    const snippet = sourceSnippet(host, INTAKE);
+    if (!snippet) throw new Error("no snippet");
+    expect(snippet.shadowRoot?.querySelector(`[${FOLD_START}]`) === null).toBe(true);
+  });
+
   test("wears the live view's class, sheets and theme", () => {
     const { host, sheet } = sourceView();
     const snippet = sourceSnippet(host, INTAKE);
@@ -200,6 +210,13 @@ describe("previewSnippet", () => {
   test("closes the comments' gaps, since the comments stay in the plan", () => {
     const snippet = previewSnippet(previewRoot(), INTAKE);
     expect(snippet?.querySelector("[data-preview-gap]")).toBeNull();
+  });
+
+  test("shows a section a closed fold hides", () => {
+    const root = previewRoot();
+    markFoldStart(root, root.children[1] ?? null);
+    const snippet = previewSnippet(root, INTAKE);
+    expect(snippet?.querySelector(`[${FOLD_START}]`) === null).toBe(true);
   });
 
   test("marks a slashed task box indeterminate, as the live one is", () => {
