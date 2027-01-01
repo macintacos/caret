@@ -527,6 +527,59 @@ async function scrollAboveFoot(
   await pastScrollSettle(page);
 }
 
+/** Rest a finger on the composer, clear of its keys. */
+async function holdComposer(page: Page) {
+  const label = (await composer(page).getByText(/^Line/).boundingBox())!;
+  const at = { x: label.x + 5, y: label.y + 5 };
+  const beside = { x: at.x + 60, y: at.y };
+  const hand = await finger(page);
+  await hand.down(at);
+  return {
+    slide: () => hand.slide(beside, 1),
+    joinSecond: () => hand.join(beside),
+    lift: hand.up,
+  };
+}
+
+test("the bottom bar waits for the finger to lift", async ({ daemon, page }) => {
+  await openPlan(daemon, page);
+  const field = await startTyping(page, "preview");
+  const restingFinger = await holdComposer(page);
+  await field.blur();
+  await expect(approve(page)).toBeHidden();
+
+  await restingFinger.lift();
+  await expect(approve(page)).toBeVisible();
+});
+
+// Neither ends in a click.
+for (const [touch, move] of [
+  ["slides", "slide"],
+  ["is joined by a second", "joinSecond"],
+] as const) {
+  test(`the bottom bar returns when a finger ${touch} and lifts`, async ({ daemon, page }) => {
+    await openPlan(daemon, page);
+    const field = await startTyping(page, "preview");
+    const restingFinger = await holdComposer(page);
+    await field.blur();
+    await restingFinger[move]();
+    await restingFinger.lift();
+    await expect(approve(page)).toBeVisible();
+  });
+}
+
+test("the bottom bar returns when the finger lifts from a composer that has gone", async ({
+  daemon,
+  page,
+}) => {
+  await openPlan(daemon, page);
+  await startTyping(page, "preview");
+  const restingFinger = await holdComposer(page);
+  await composer(page).evaluate((el) => el.remove());
+  await restingFinger.lift();
+  await expect(approve(page)).toBeVisible();
+});
+
 const WAYS_OUT: Record<string, (page: Page, field: Locator) => Promise<void>> = {
   "loses focus": (_, field) => field.blur(),
   "is left with Escape": async (page) => {
@@ -619,6 +672,38 @@ test("the bottom bar returns while the window is away and hides again with the c
   await send("focusin", "focus");
   await expect(approve(page)).toBeHidden();
   await field.blur();
+  await expect(approve(page)).toBeVisible();
+});
+
+test("the bottom bar returns when Safari closes the keyboard itself", async ({ daemon, page }) => {
+  await openPlan(daemon, page);
+  const field = await startTyping(page, "preview");
+  // A tap on Safari's own controls sends the page these two alone, and the field stays active.
+  await field.evaluate((el) => {
+    el.dispatchEvent(new FocusEvent("blur"));
+    window.dispatchEvent(new FocusEvent("blur"));
+  });
+  await expect(approve(page)).toBeVisible({ timeout: 500 });
+
+  // The next tap gives the window its focus back before the click, which must still land.
+  const key = (await moreActions(page).boundingBox())!;
+  const hand = await finger(page);
+  await hand.down({ x: key.x + key.width / 2, y: key.y + key.height / 2 });
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  await expect(approve(page)).toBeVisible();
+  await hand.up();
+  await expect(page.getByRole("menu")).toBeVisible();
+});
+
+test("the bottom bar returns when a press ends without a lift or a click", async ({
+  daemon,
+  page,
+}) => {
+  await openPlan(daemon, page);
+  const field = await startTyping(page, "preview");
+  await holdComposer(page);
+  await field.blur();
+  await expect(approve(page)).toBeHidden();
   await expect(approve(page)).toBeVisible();
 });
 
