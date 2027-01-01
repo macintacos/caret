@@ -232,6 +232,26 @@ for (const { mode, label, comments } of APPROVALS) {
   });
 }
 
+test("closed and sideways, the review switcher shows its count and no scrap of the title", async ({
+  daemon,
+  page,
+}) => {
+  await openCommentedPlan(daemon, page, 12);
+  await daemon.seed({ plan: "# Another plan with a long name\n" });
+  const switcher = page.getByRole("button", { name: "Switch review" });
+  await expect(switcher).toBeVisible();
+  const titleWidth = () =>
+    switcher.locator(".title").evaluate((el) => el.getBoundingClientRect().width);
+
+  await expect.poll(titleWidth).toBeGreaterThan(30);
+  await page.setViewportSize(CLOSED_SIDEWAYS);
+  await expect.poll(titleWidth).toBe(0);
+  await expect(switcher).toBeVisible();
+  await expect(switcher).toHaveAccessibleDescription(/^2 reviews pending/);
+  await page.setViewportSize(OPEN);
+  await expect.poll(titleWidth).toBeGreaterThan(30);
+});
+
 // A review that names no variants offers several.
 for (const [ways, variants] of Object.entries({
   "one way": { approveVariants: [...APPROVE_VARIANTS] },
@@ -276,6 +296,22 @@ test("open, the comments list opens above the tally that opens it", async ({ dae
     await page.getByRole("button", { name: "Close comments" }).tap();
     await expect(list).toHaveCount(0);
   }
+});
+
+test("closed and sideways, one row holds both bars", async ({ daemon, page }) => {
+  await openPlan(daemon, page);
+  await page.setViewportSize(CLOSED_SIDEWAYS);
+
+  const middle = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  await expect
+    .poll(async () => Math.abs((await middle(".topbar")) - (await middle(".status-bar"))))
+    .toBeLessThan(2);
+  await expect
+    .poll(async () => (await page.locator(".plan-pane").boundingBox())!.height)
+    .toBeGreaterThan(CLOSED_SIDEWAYS.height * 0.8);
 });
 
 test("open, nothing to press lies under the home bar", async ({ daemon, page }) => {

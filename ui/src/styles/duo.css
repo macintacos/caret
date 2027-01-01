@@ -143,3 +143,43 @@
     left: 0.7rem;
   }
 }
+
+/* ----- Closed and sideways ----- */
+
+/* The page is 368px tall, so the top bar joins the bottom one and the plan takes its row. */
+@media (max-width: 639px) and (orientation: landscape) {
+  :root[data-duo] .shell {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  :root[data-duo] .shell > :not(.topbar, .status-bar) {
+    grid-column: 1 / -1;
+  }
+  :root[data-duo] .shell > .plan-body {
+    margin-top: var(--pane-gap);
+  }
+  :root[data-duo] .shell > .status-bar {
+    grid-area: 4 / 1;
+  }
+  :root[data-duo] .shell > .topbar {
+    grid-area: 4 / 2;
+    gap: 0.5rem;
+    padding-block: 0;
+  }
+  :root[data-duo] .topbar .actions {
+    position: static;
+  }
+  :root[data-duo] .topbar .lead {
+    --lead-min: 4rem;
+  }
+  /* The room left holds a few letters of the title at most, so the switcher keeps its count
+     and arrow alone. Its menu shows the titles. */
+  :root[data-duo] .topbar .switcher-trigger .title {
+    display: none;
+  }
+  :root[data-duo] .topbar .lead > :not(.switcher-tray, .switcher) {
+    display: none;
+  }
+  :root[data-duo] .topbar .actions + .bell-slot {
+    margin-left: 0;
+  }
+}
