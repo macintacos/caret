@@ -6,6 +6,7 @@
   // only — every action is a callback prop resolved by App.svelte, and the
   // approve control's shape is driven by the variant count, not the adapter id.
   import { approveLabel } from "$lib/approve.ts";
+  import { onDuo } from "$lib/duo.ts";
   import { ariaKeyshortcutsFor } from "$lib/shortcuts/index.ts";
   import type { ApproveVariant, ApproveVariantId, ClientReview } from "@core/lib/types";
   import { Badge } from "$lib/components/ui/badge/index.js";
@@ -159,7 +160,8 @@
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
+        <!-- On a Duo the key stands mid-row, so the menu would reach the screen's edge. -->
+        <DropdownMenu.Content align="end" collisionPadding={onDuo() ? 8 : 0}>
           <!-- CSS-hidden above --w-tight, where the inline Approve control shows
                these instead. The remembered/default variant leads. -->
           {#each variants as v (v.id)}
@@ -179,7 +181,7 @@
           <DropdownMenu.Separator class="overflow-approve-sep" />
           <!-- Deferred for the same reason as the approve rows. Reject below is an
                alertdialog, which ignores outside-interaction, so it fires directly. -->
-          <DropdownMenu.Item onSelect={() => setTimeout(onRequestChanges, 0)}>
+          <DropdownMenu.Item class="overflow-request" onSelect={() => setTimeout(onRequestChanges, 0)}>
             {@render requestChangesLabel("menu-key")}
           </DropdownMenu.Item>
           <DropdownMenu.Item variant="destructive" onSelect={() => onReject()}>

@@ -1,0 +1,97 @@
+/* The iPhone Duo, a folding phone. Every rule here hangs on the mark lib/duo.ts puts on the
+   page, so no other device takes one; duo.test.ts holds that. */
+
+/* ----- The bottom bar ----- */
+
+/* The verdict stands at the screen's foot in every pose, under the thumb that holds the
+   phone. Upright and open, the bar clears the home bar Safari draws over the page's foot;
+   sideways, the bar's two halves leave it the middle, because the height is dear there. */
+:root[data-duo] {
+  --verdict-h: 2.25rem;
+  --duo-foot: 0px;
+  --status-bar-h: calc(
+    var(--verdict-h) + var(--well-top) + var(--well-foot) + 0.5rem + var(--duo-foot)
+  );
+}
+@media (orientation: portrait) {
+  :root[data-duo] {
+    --duo-foot: calc(env(safe-area-inset-bottom) / 2);
+  }
+}
+
+/* Placed in the shell, which fills the window: after a turn, Safari can draw a `fixed` bar
+   where the old width put it until the next tap. */
+:root[data-duo] .topbar {
+  position: static;
+}
+:root[data-duo] .topbar .actions {
+  position: absolute;
+  right: var(--pane-gap);
+  bottom: calc(var(--duo-foot) + 0.25rem);
+}
+:root[data-duo] .topbar .actions :is(.request, .overflow-trigger),
+:root[data-duo] .topbar .actions .approve-slot {
+  display: inline-flex;
+  opacity: 1;
+  transform: none;
+}
+:root[data-duo] .topbar .actions button {
+  position: relative;
+  height: var(--verdict-h);
+}
+/* A press counts over the bar's whole height. */
+:root[data-duo] .topbar .actions button::after {
+  content: "";
+  position: absolute;
+  inset: -0.35rem 0;
+}
+/* The menu leads the bar and holds the verdicts that don't show in it: Reject and every
+   way to approve. The tally beside it already counts the comments. */
+:root[data-duo] .topbar .actions .overflow-trigger {
+  order: -1;
+  width: var(--verdict-h);
+}
+:root[data-duo] .topbar .actions :is(.reject, .split-toggle, .count),
+:root[data-duo] .overflow-request {
+  display: none;
+}
+:root[data-duo] .topbar .actions .split-primary {
+  padding-inline: 0.75rem;
+  border-radius: var(--key-radius);
+}
+:root[data-duo] .overflow-approve {
+  display: flex;
+}
+:root[data-duo] .overflow-approve-sep {
+  display: block;
+}
+
+:root[data-duo] .status-bar {
+  display: flex;
+  gap: 0.75rem;
+  padding-bottom: var(--duo-foot);
+}
+:root[data-duo] .status-bar > .version-badge,
+:root[data-duo] .status-bar .kbd-help-well,
+:root[data-duo] .status-strip > :not(.comments-toggle, .offline) {
+  display: none;
+}
+:root[data-duo] .status-bar-end {
+  flex: none;
+  order: -1;
+}
+:root[data-duo] .status-bar .comments-toggle {
+  font-size: var(--text-xs);
+}
+:root[data-duo] .status-bar .comments-toggle::after {
+  inset: -1rem -0.3rem;
+}
+:root[data-duo] .status-bar .cwd {
+  flex: 0 1 auto;
+  max-width: 13rem;
+}
+@media (max-width: 639px) {
+  :root[data-duo] .status-bar .cwd {
+    display: none;
+  }
+}

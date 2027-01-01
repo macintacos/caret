@@ -40,6 +40,7 @@
 @import "./styles/layout.css";
 @import "./styles/atoms.css";
 @import "./styles/diffview.css";
+@import "./styles/duo.css";
 @source "./lib/components/ui";
 
 /* shadcn-svelte's `dark:` variant, keyed to the [data-theme] attribute
