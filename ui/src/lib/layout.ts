@@ -54,3 +54,7 @@ export const NARROW_WIDTH_PX = 960;
 /** An iPhone Duo's screen, in CSS px. Safari gives the outer screen's size in every pose,
  * closed or open, and no other device has one this size. */
 export const DUO_SCREEN = { width: 466, height: 678 } as const;
+
+/** The width Safari leaves the page on a Duo held open and sideways. The wide layout fits
+ * there, so on a Duo it starts here rather than at {@link NARROW_WIDTH_PX}. */
+export const DUO_WIDE_PX = 951;

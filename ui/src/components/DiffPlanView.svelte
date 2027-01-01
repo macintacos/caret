@@ -130,7 +130,8 @@
     previewMatchRanges,
   } from "$lib/previewSearch.ts";
   import { activeHeadingLine, extractHeadings, lineForSlug, slugForLine } from "$lib/toc.ts";
-  import { NARROW_WIDTH_PX } from "$lib/layout.ts";
+  import { DUO_WIDE_PX, NARROW_WIDTH_PX } from "$lib/layout.ts";
+  import { onDuo } from "$lib/duo.ts";
   import { slideLayout, type SlidePart } from "$lib/layoutSlide.ts";
   import { createPaneMove } from "$lib/paneMove.ts";
   import {
@@ -691,21 +692,23 @@
     );
   });
 
-  // Below --w-narrow, split's two side-by-side columns can't fit, so the compare
-  // diff is forced to unified (EXC-811). This overrides the rendered layout only —
-  // the persisted diffStyle preference is never written, so widening back above the
-  // breakpoint restores the reviewer's split choice. The matchMedia guard defends a
+  // Below --w-narrow (DUO_WIDE_PX on a Duo), split's two side-by-side columns can't fit,
+  // so the compare diff is forced to unified (EXC-811). This overrides the rendered
+  // layout only — the persisted diffStyle preference is never written, so widening back
+  // above the breakpoint restores the reviewer's split choice. The matchMedia guard defends a
   // DOM env lacking matchMedia (happy-dom's reports no match, so units stay on the
   // wide default either way). NARROW_WIDTH_PX is a constant rather than the --w-*
   // token because matchMedia cannot read one, and it is TopBar's own
   // narrow-consolidation breakpoint (EXC-810).
+  const duo = onDuo();
+  const narrowQuery = `(max-width: ${(duo ? DUO_WIDE_PX : NARROW_WIDTH_PX) - 1}px)`;
   let narrow = $state(
     typeof matchMedia === "function" &&
-      matchMedia(`(max-width: ${NARROW_WIDTH_PX - 1}px)`).matches,
+      matchMedia(narrowQuery).matches,
   );
   $effect(() => {
     if (typeof matchMedia !== "function") return;
-    const mql = matchMedia(`(max-width: ${NARROW_WIDTH_PX - 1}px)`);
+    const mql = matchMedia(narrowQuery);
     narrow = mql.matches;
     const onChange = (e: MediaQueryListEvent) => {
       narrow = e.matches;
