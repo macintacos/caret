@@ -7,7 +7,14 @@
 import type { Page } from "@playwright/test";
 
 import { commentTally } from "@test/e2e/support/chrome.ts";
-import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
+import { makeProject } from "@test/e2e/support/file-refs.ts";
+import {
+  type Daemon,
+  expect,
+  test,
+  untilStill,
+  waitPastSafeModeGrace,
+} from "@test/e2e/support/fixtures.ts";
 import { PLAN_PREVIEW, PLAN_SURFACE, planSurface } from "@test/e2e/support/source-view.ts";
 import { finger } from "@test/e2e/support/touch.ts";
 import { DUO_SCREEN, DUO_WIDE_PX } from "@ui/src/lib/layout.ts";
@@ -417,6 +424,52 @@ test("open, nothing to press lies under the home bar", async ({ daemon, page }) 
         }, HOME_BAR),
       )
       .toEqual([]);
+  }
+});
+
+test("open and sideways, a file takes the outline's place and meets the plan at the fold", async ({
+  daemon,
+  page,
+}) => {
+  const proj = await makeProject({ "src/cache.ts": "export const cache = new Map();\n" });
+  try {
+    await openPlan(daemon, page, "# Refs\n\n## Cache\n\nKeep it in `src/cache.ts`.\n", proj.dir);
+    await page.setViewportSize(OPEN_SIDEWAYS);
+    const outline = page.getByRole("complementary", { name: "Outline" });
+    await expect(outline).toBeVisible();
+
+    await page.locator("[data-file-ref]").first().tap();
+    const file = page.locator("[data-file-drawer]");
+    await expect(file).toBeVisible();
+    await expect(outline).toHaveCount(0);
+    const left = await untilStill(async () => (await file.boundingBox())!.x);
+    expect(Math.abs(left - OPEN_SIDEWAYS.width / 2)).toBeLessThan(8);
+
+    // Every width the plan and the leaving file are laid out at while the file closes.
+    await page.evaluate(() => {
+      const widths: Record<string, number[]> = { plan: [], file: [] };
+      (window as unknown as { widths: typeof widths }).widths = widths;
+      for (const [part, selector] of [
+        ["plan", ".plan-pane"],
+        ["file", "[data-file-drawer]"],
+      ] as const) {
+        const el = document.querySelector<HTMLElement>(selector)!;
+        new ResizeObserver(() => {
+          if (el.isConnected) widths[part]!.push(el.offsetWidth);
+        }).observe(el);
+      }
+    });
+    await page.getByRole("button", { name: "Close preview" }).tap();
+    await expect(outline).toBeVisible();
+    await expect(file).toHaveCount(0);
+    await untilStill(async () => (await outline.boundingBox())!.x);
+    const widths = await page.evaluate(
+      () => (window as unknown as { widths: Record<string, number[]> }).widths,
+    );
+    expect(widths.plan).toHaveLength(2);
+    expect(widths.file).toHaveLength(1);
+  } finally {
+    await proj.cleanup();
   }
 });
 

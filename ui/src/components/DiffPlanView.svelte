@@ -137,6 +137,7 @@
   import {
     clampDrawerSize,
     DEFAULT_DRAWER_SHARE,
+    DUO_DRAWER_SHARE,
     type DrawerEdge,
     readDrawerSize,
     writeDrawerSize,
@@ -912,12 +913,18 @@
     if (closeTimer !== undefined) clearTimeout(closeTimer);
     closeTimer = undefined;
     drawerClosing = false;
+    leavingSize = undefined;
   }
+
+  // On a Duo the outline takes its room back as the lane leaves, which would resize the
+  // lane mid-slide, so it keeps the size it stood at.
+  let leavingSize = $state<number | undefined>();
 
   /** Slide the lane out, dropping the drawer once it has gone. A column the drawer
    * folded stands again in the same frame, as the plan takes the lane's room back. */
   function dismissFilePreview(): void {
     if (filePreview === undefined || drawerClosing) return;
+    if (duo) leavingSize = drawerSize;
     // Below the early return, so a redundant dismiss stays silent.
     sound.play("filePreviewClose");
     slide(fileParts, () => (drawerClosing = true));
@@ -1103,7 +1110,8 @@
   });
   const drawerSize = $derived(
     clampDrawerSize(
-      chosenSize[drawerEdge] ?? drawerAxis * DEFAULT_DRAWER_SHARE,
+      chosenSize[drawerEdge] ??
+        drawerAxis * (duo && drawerEdge === "right" ? DUO_DRAWER_SHARE : DEFAULT_DRAWER_SHARE),
       drawerAxis,
       drawerEdge,
     ),
@@ -1124,7 +1132,8 @@
   let columnChosen = $state(outlineWidthPref.read());
   const columnWidth = $derived(outlineWidth(columnChosen, bodyWidth, remPx()));
   const columnBounds = $derived(outlineBounds(bodyWidth, remPx()));
-  const columnFits = $derived(!narrow);
+  // Open and sideways, a Duo has room beside the plan for the outline or a file, not both.
+  const columnFits = $derived(!narrow && !(duo && filePreview !== undefined && !drawerClosing));
   const columnShown = $derived(outlineRuns && outline === "shown" && columnFits);
 
   // The column shows or hides in one update, but the bound surface width catches up a
@@ -3778,7 +3787,7 @@
     {@const openRef = filePreview}
     <FileDrawer
       edge={drawerEdge}
-      size={drawerSize}
+      size={leavingSize ?? drawerSize}
       available={drawerAxis}
       onResize={setDrawerSize}
       onReset={() => setDrawerSize(null)}

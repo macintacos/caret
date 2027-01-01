@@ -28,6 +28,10 @@ export const MIN_PLAN_WIDTH_PX = PHONE_WIDTH_PX - 12;
 /** Opening size with nothing remembered: a share of the docking axis. */
 export const DEFAULT_DRAWER_SHARE = 0.45;
 
+/** The same on an iPhone Duo, for a drawer docked right: the plan and the file meet at the
+ * fold. */
+export const DUO_DRAWER_SHARE = 0.5;
+
 /** localStorage keys holding the remembered size of each docking edge. */
 export const FILE_DRAWER_WIDTH_KEY = "caret.fileDrawer.width";
 export const FILE_DRAWER_HEIGHT_KEY = "caret.fileDrawer.height";
