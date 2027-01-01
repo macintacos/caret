@@ -1947,8 +1947,12 @@
     const line = slug != null ? lineForSlug(headings, slug) : null;
     const carried = carriedLine;
     carriedLine = null;
-    if (line != null) retryScrollTo(line);
-    else if (carried != null) {
+    if (line != null) {
+      if (duo) landOnLine(line);
+      else retryScrollTo(line);
+    }
+    // On a Duo, ReadingLine keeps the line.
+    else if (carried != null && !duo) {
       releasePlace();
       releasePlace = keepPlace(() => a.host, () => rowForLine(a.host, carried));
     }
@@ -1957,7 +1961,8 @@
 
   // Cancels the pending landing or ends the live hold, whichever is current.
   let releasePlace: () => void = () => {};
-  // The preview's top line, waiting for the next SourceView to hand over its api.
+  // The preview's top line, on a Duo its current one, waiting for the next SourceView to
+  // hand over its api.
   let carriedLine: number | null = null;
 
   // A flip parks the new surface on the reader's place instantly — it swaps the view
@@ -1996,8 +2001,9 @@
     if (restored || surface !== "preview" || previewEl == null || planPreview == null) return;
     const slug = takeHeadingSlug();
     const line = slug != null ? lineForSlug(headings, slug) : null;
-    if (line != null) {
-      unfold(line);
+    if (line != null) unfold(line);
+    if (line != null && duo) landOnLine(line);
+    else if (line != null) {
       releasePlace();
       releasePlace = keepPlace(() => previewEl, () => previewBlock(line));
     }
@@ -2645,8 +2651,11 @@
   // that belonged to the prior plan. contentKey short-circuits on an unchanged poll tick,
   // so this fires only on a real switch, not every 2s poll re-delivering the same
   // version. The remembered query (lastQuery) is kept so a later `/` can still resume it.
+  // The mount is no switch, and a `?heading=` restore may already have placed the cursor.
+  let cursorContent = untrack(() => contentKey);
   $effect(() => {
-    void contentKey;
+    if (contentKey === cursorContent) return;
+    cursorContent = contentKey;
     keyboard.clearForContentSwitch();
     previewCursor.reset();
   });
@@ -3092,7 +3101,8 @@
     releasePlace();
     if (next !== planView) {
       commenting.cancel(liveText);
-      capturePlace();
+      if (!duo) capturePlace();
+      else if (next === "source") carriedLine = keyboardStore.cursorLine;
       // The surfaces select different units — source lines against visual lines — so a
       // carried selection would silently change its extent.
       keyboardStore.visualAnchor = null;

@@ -15,6 +15,7 @@ import {
   untilStill,
   waitPastSafeModeGrace,
 } from "@test/e2e/support/fixtures.ts";
+import { BIG_PNG } from "@test/e2e/support/images.ts";
 import {
   PLAN_PREVIEW,
   PLAN_SURFACE,
@@ -47,6 +48,8 @@ const PLAN = [
   ...Array.from({ length: 9 }, (_, i) => `## Section ${i + 1}\n\n${PROSE.repeat(8).trim()}`),
   "",
 ].join("\n\n");
+
+const LATE_PICTURE = "https://assets.test/late.png";
 
 async function openPlan(daemon: Daemon, page: Page, plan = PLAN, cwd?: string): Promise<void> {
   await daemon.seed({ plan, ...(cwd === undefined ? {} : { cwd }) });
@@ -113,6 +116,11 @@ async function pressPoint(text: Locator): Promise<{ x: number; y: number }> {
   const box = (await text.boundingBox())!;
   return { x: box.x + Math.min(box.width, 120) / 2, y: middle(box) };
 }
+
+/** Safari moves the plan's text when something above it changes height; Chromium scrolls to
+ * hide it unless told not to. */
+const anchorNothing = (page: Page) =>
+  page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
 
 const inPlan = (page: Page, text: string | RegExp) =>
   page.locator(PLAN_SURFACE).getByText(text).first();
@@ -565,6 +573,41 @@ test("open and sideways, a file takes the outline's place and meets the plan at 
 });
 
 for (const view of VIEWS) {
+  test(`folding and unfolding keeps the current line, in ${view}`, async ({ daemon, page }) => {
+    await openIn(view, daemon, page);
+    const heading = await goToSection(page, 4);
+    await expectLineHeld(page, heading, [OPEN_SIDEWAYS, OPEN, CLOSED]);
+  });
+}
+
+test("folding with a file open keeps the current line", async ({ daemon, page }) => {
+  const proj = await makeProject({ "src/cache.ts": "export const cache = new Map();\n" });
+  try {
+    const plan = PLAN.replace("## Section 4\n\n", "## Section 4\n\nIt lives in `src/cache.ts`. ");
+    await openPlan(daemon, page, plan, proj.dir);
+    await showPreview(page);
+    await page.setViewportSize(OPEN_SIDEWAYS);
+    await page.getByRole("option", { name: /^Section 4/ }).tap();
+    const surface = page.locator(PLAN_SURFACE);
+    const heading = surface.getByText("Section 4", { exact: true });
+    expect(await lineOffBy(page, heading)).toBeLessThan(12);
+
+    await surface.locator("[data-file-ref]").first().tap();
+    await expect(page.locator("[data-file-drawer]")).toBeVisible();
+    // Safari lays a fold out once with the outline still standing, and scrolls the plan for
+    // that width before the page sees the resize.
+    await surface.evaluate((el) =>
+      window.addEventListener("resize", () => {
+        el.scrollTop += 600;
+      }),
+    );
+    await expectLineHeld(page, heading, [CLOSED, OPEN_SIDEWAYS, OPEN, CLOSED]);
+  } finally {
+    await proj.cleanup();
+  }
+});
+
+for (const view of VIEWS) {
   test(`the line shows at once, and a tap on it comments there, in ${view}`, async ({
     daemon,
     page,
@@ -709,6 +752,43 @@ test("the crumb walk stops at the first crumb a closed phone shows", async ({ da
   await expect(open).toContainText("Section 4");
 });
 
+for (const view of VIEWS) {
+  test(`a heading link opens the plan with its heading as the current line, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    // The picture lands last, so its height comes in above a line already placed.
+    let serve = () => {};
+    const held = new Promise<void>((done) => (serve = done));
+    await page.route(LATE_PICTURE, async (route) => {
+      await held;
+      await route.fulfill({ contentType: "image/png", body: BIG_PNG });
+    });
+    const plan = PLAN.replace(
+      "## Section 2",
+      `![late](${LATE_PICTURE})\n\n\`\`\`ts\n${"const a = 1;\n".repeat(30)}\`\`\`\n\n## Section 2`,
+    );
+    const id = await daemon.seed({ plan });
+    await page.goto("/");
+    await planSurface(page);
+    if (view === "preview") await showPreview(page);
+
+    await page.goto(`/?review=${id}&heading=section-5`);
+    await anchorNothing(page);
+    const heading = sectionHeading(page, 5);
+    await expect.poll(() => lineOffBy(page, heading)).toBeLessThan(12);
+
+    const before = await page.locator(PLAN_SURFACE).evaluate((el) => el.scrollHeight);
+    serve();
+    await expect
+      .poll(() => page.locator(PLAN_SURFACE).evaluate((el) => el.scrollHeight))
+      .toBeGreaterThan(before);
+    await expect.poll(() => lineOffBy(page, heading)).toBeLessThan(12);
+    await expectLineHeld(page, heading, [CLOSED]);
+    expect(new URL(page.url()).searchParams.get("heading")).toBe("section-5");
+  });
+}
+
 test("the source view's header covers none of the first line's pane", async ({ daemon, page }) => {
   await openIn("source", daemon, page);
   const header = page.locator(PLAN_SURFACE).locator("[data-diffs-header]");
@@ -719,6 +799,81 @@ test("the source view's header covers none of the first line's pane", async ({ d
     // The ring around the pane is half a pixel wide.
     expect((await readingLine(page).boundingBox())!.y - 0.5).toBeGreaterThanOrEqual(y + height);
   }
+});
+
+test("switching the view keeps the current line", async ({ daemon, page }) => {
+  await openIn("preview", daemon, page);
+  await goToSection(page, 4);
+
+  await page.getByRole("button", { name: "Source" }).tap();
+  await expect(page.locator(PLAN_PREVIEW)).toHaveCount(0);
+  await expect.poll(() => lineOffBy(page, sectionHeading(page, 4))).toBeLessThan(12);
+  await page.getByRole("button", { name: "Source" }).tap();
+  await expect(page.locator(PLAN_PREVIEW)).toBeVisible();
+  await expect.poll(() => lineOffBy(page, sectionHeading(page, 4))).toBeLessThan(12);
+});
+
+for (const [from, to] of [VIEWS, VIEWS.toReversed()] as [View, View][]) {
+  test(`switching from ${from} to ${to} keeps the current line under comments`, async ({
+    daemon,
+    page,
+  }) => {
+    const plan = PLAN.replace("## Section 8", "The text being read.\n\n## Section 8");
+    const id = await daemon.seed({ plan });
+    await daemon.putDraft(id, {
+      annotations: [3, 5, 7, 9].map((line) => ({
+        id: `ann-${line}`,
+        startLine: line,
+        endLine: line,
+        comment: "Why?\n\n".repeat(6),
+      })),
+      composerScratches: [{ startLine: 11, endLine: 11, text: "half a thought" }],
+    });
+    await page.goto("/");
+    await planSurface(page);
+    await waitPastSafeModeGrace(page);
+    await anchorNothing(page);
+    if (from === "preview") await showPreview(page);
+    await page.setViewportSize(OPEN_SIDEWAYS);
+    await page.getByRole("option", { name: /^Section 8/ }).tap();
+    await expect.poll(() => lineOffBy(page, sectionHeading(page, 8))).toBeLessThan(12);
+    const text = inPlan(page, "The text being read.");
+    await pastScrollSettle(page);
+    await text.tap();
+    await expect.poll(() => lineOffBy(page, text)).toBeLessThan(12);
+
+    await page.getByRole("button", { name: "Source" }).tap();
+    await expect(page.locator(PLAN_PREVIEW)).toHaveCount(to === "preview" ? 1 : 0);
+    await pastScrollSettle(page);
+    expect(await lineOffBy(page, text)).toBeLessThan(12);
+  });
+}
+
+test("the current line stays when what is above it grows as the line arrives", async ({
+  daemon,
+  page,
+}) => {
+  await openIn("preview", daemon, page);
+  await anchorNothing(page);
+  await page.locator(PLAN_SURFACE).evaluate((el) => {
+    // As a picture does that loads just after the line's own scroll.
+    const grow = () => {
+      el.querySelector<HTMLElement>("h1")!.style.paddingBottom = "400px";
+    };
+    let still: ReturnType<typeof setTimeout>;
+    el.addEventListener("scroll", () => {
+      clearTimeout(still);
+      still = setTimeout(grow, 50);
+    });
+    el.addEventListener("scrollend", (event) => event.stopImmediatePropagation(), true);
+  });
+  await outlineKey(page).tap();
+  await page.getByRole("option", { name: /^Section 4/ }).tap();
+  await expect
+    .poll(() => inPlan(page, /^Plan$/).evaluate((el) => getComputedStyle(el).paddingBottom))
+    .toBe("400px");
+  await pastScrollSettle(page);
+  expect(await lineOffBy(page, sectionHeading(page, 4))).toBeLessThan(12);
 });
 
 for (const view of VIEWS) {
