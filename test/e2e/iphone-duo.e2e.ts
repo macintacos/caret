@@ -1602,6 +1602,89 @@ for (const view of VIEWS) {
   });
 }
 
+// Folded from its fourth section on.
+const DETAIL_MARK = "Everything below is the working detail.";
+const FOLDED_PLAN = PLAN.replace("## Section 4", `---\n\n*${DETAIL_MARK}*\n\n## Section 4`);
+
+for (const view of VIEWS) {
+  test(`the line stops above a folded detail until a tap opens it, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page, FOLDED_PLAN);
+    const mark = inPlan(page, DETAIL_MARK);
+    const surface = page.locator(PLAN_SURFACE);
+    await surface.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect.poll(() => lineOffBy(page, mark)).toBeLessThan(12);
+
+    await page.getByRole("button", { name: "Show detail" }).tap();
+    await expect(sectionHeading(page, 4)).toBeVisible();
+    await expect(composer(page)).toHaveCount(0);
+    expect(await lineOffBy(page, mark)).toBeLessThan(12);
+
+    await sectionHeading(page, 4).tap();
+    await expect.poll(() => lineOffBy(page, sectionHeading(page, 4))).toBeLessThan(12);
+  });
+
+  test(`a pick inside a folded detail opens it there, and closing it goes back to its mark, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page, FOLDED_PLAN);
+    await goToSection(page, 7);
+
+    await page.keyboard.press("f");
+    await expect(sectionHeading(page, 7)).toBeHidden();
+    await expect.poll(() => lineOffBy(page, inPlan(page, DETAIL_MARK))).toBeLessThan(12);
+    await expect(page.getByRole("button", { name: "Show detail" })).toBeInViewport();
+  });
+
+  test(`a pick inside a folded detail wins over the swipe before it, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    await openIn(view, daemon, page, FOLDED_PLAN);
+    await page.setViewportSize(OPEN_SIDEWAYS);
+    const section = page.getByRole("option", { name: /^Section 7/ });
+    await tapDuringCoast(page, sectionHeading(page, 1), section);
+    await expect.poll(() => lineOffBy(page, sectionHeading(page, 7))).toBeLessThan(12);
+  });
+
+  test(`a search match inside a folded detail opens it there, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const plan = FOLDED_PLAN.replace("## Section 7", "The marmalade comes last.\n\n## Section 7");
+    await openIn(view, daemon, page, plan);
+    await page.keyboard.press("/");
+    await page.getByRole("textbox", { name: "Search plan" }).pressSequentially("marmalade");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => lineOffBy(page, inPlan(page, "marmalade"))).toBeLessThan(12);
+  });
+
+  test(`f brings the line to a folded detail's mark, in ${view}`, async ({ daemon, page }) => {
+    await openIn(view, daemon, page, FOLDED_PLAN);
+    await page.keyboard.press("f");
+    await expect.poll(() => lineOffBy(page, inPlan(page, DETAIL_MARK))).toBeLessThan(12);
+    await expect(page.getByRole("button", { name: "Hide detail" })).toBeInViewport();
+  });
+
+  test(`a heading link into a folded detail opens it there, in ${view}`, async ({
+    daemon,
+    page,
+  }) => {
+    const id = await daemon.seed({ plan: FOLDED_PLAN });
+    await page.goto("/");
+    await planSurface(page);
+    if (view === "preview") await showPreview(page);
+
+    await page.goto(`/?review=${id}&heading=section-7`);
+    await expect(sectionHeading(page, 7)).toBeVisible();
+    await expect(readingLine(page)).toBeVisible();
+    await expect.poll(() => lineOffBy(page, sectionHeading(page, 7))).toBeLessThan(12);
+  });
+}
+
 test("the source view's header covers none of the first line's pane", async ({ daemon, page }) => {
   await openIn("source", daemon, page);
   const header = page.locator(PLAN_SURFACE).locator("[data-diffs-header]");

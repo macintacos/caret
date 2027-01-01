@@ -622,7 +622,7 @@ export function previewPlanLines(
 ): PlanLines {
   const originNow = () => contentOrigin(scroller, read.rect(scroller)).top;
   const origin = originNow();
-  const children = [...root.children];
+  const children = [...root.children].slice(0, shownCount(root));
   const blocks = children.map((el): Span => {
     const { top, bottom } = read.rect(el);
     return { top: top - origin, bottom: bottom - origin };

@@ -14,7 +14,7 @@ export const midOf = (span: Span): number => (span.top + span.bottom) / 2;
 
 /** The plan's lines as laid out when it was made; a new layout needs a new one. */
 export interface PlanLines {
-  /** The height of a line of plain text. */
+  /** The height of a line of plain text, above 0. */
   lineHeight: number;
   /** The line at content height `y`, else the nearest; null when none is drawn. */
   at(y: number): Span | null;

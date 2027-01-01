@@ -1880,14 +1880,16 @@
     latchHeading(line);
     landOnLine(line);
     jumpTo(line);
-    readingLine?.jump();
   }
 
   /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold.
-   * On a Duo, ReadingLine makes the move. */
+   * On a Duo, ReadingLine goes to the line cursor, which the caller has put on `line`. */
   function jumpTo(line: number): void {
     unfoldNow(line);
-    if (duo) return;
+    if (duo) {
+      readingLine?.jump();
+      return;
+    }
     if (surface !== "preview") {
       api?.scrollToLine(line);
       return;
@@ -1909,6 +1911,7 @@
     if (!inFold(line)) return;
     setDetailOpen(true);
     flushSync();
+    readingLine?.measure();
   }
 
   // Closing it leaves nothing of the reader's inside: the cursor lands on the mark, and an
@@ -1928,7 +1931,10 @@
 
     const view = scrollEl?.getBoundingClientRect();
     const box = scrollEl?.querySelector("[data-detail-fold]")?.getBoundingClientRect();
-    if (view && box && (box.top < view.top || box.bottom > view.bottom)) jumpTo(markLine);
+    if (view && box && (box.top < view.top || box.bottom > view.bottom)) {
+      if (duo) landOnLine(markLine);
+      jumpTo(markLine);
+    }
   }
 
   // A composer can open inside without a jump: App resumes a draft from its own dialogs.
@@ -1956,10 +1962,10 @@
     const line = slug != null ? lineForSlug(headings, slug) : null;
     const carried = carriedLine;
     carriedLine = null;
-    if (line != null) {
-      if (duo) landOnLine(line);
-      else retryScrollTo(line);
-    }
+    if (line != null && duo) {
+      unfold(line);
+      landOnLine(line);
+    } else if (line != null) retryScrollTo(line);
     // On a Duo, ReadingLine keeps the line.
     else if (carried != null && !duo) {
       releasePlace();

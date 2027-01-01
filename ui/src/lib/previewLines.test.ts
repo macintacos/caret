@@ -732,9 +732,16 @@ describe("rowAt", () => {
 });
 
 describe("previewPlanLines", () => {
-  const mountLines = (text: string, width: number, scroller = document.createElement("div")) => {
+  /** The blocks from `foldedFrom` on are folded away. */
+  const mountLines = (
+    text: string,
+    width: number,
+    scroller = document.createElement("div"),
+    foldedFrom?: number,
+  ) => {
     const { root, map } = mount(text);
-    const g = grid(root, width);
+    const all = grid(root, width);
+    const g = foldedFrom === undefined ? all : folded(root, all, foldedFrom);
     const inWindow = (box: Box): Box => ({
       ...box,
       top: box.top - scroller.scrollTop,
@@ -743,8 +750,9 @@ describe("previewPlanLines", () => {
     // The grid gives each block its foot alone; here every block also starts where the last ends.
     const rect: RectReader = (el) => {
       const before = el.previousElementSibling;
-      const top = before && root.contains(before) ? g.rect(before).bottom : 0;
-      return inWindow({ ...g.rect(el), top });
+      const box = g.rect(el);
+      const top = before && root.contains(before) && box.bottom > 0 ? g.rect(before).bottom : 0;
+      return inWindow({ ...box, top });
     };
     return previewPlanLines(
       { root, scroller, map, lineHeight: ROW },
@@ -784,6 +792,14 @@ describe("previewPlanLines", () => {
     // LONG wraps to three rows of 20.
     expect(lines.count(first, last)).toBe(4);
     expect(lines.count(last, first)).toBe(4);
+  });
+
+  test("the lines end above a closed fold", () => {
+    const plan = ["first", "second", "third", "fourth", "fifth"].join("\n\n");
+    const lines = mountLines(plan, 20, undefined, 2);
+    expect(lines.startOf(lines.at(5)!)).toEqual({ line: 1, column: 0 });
+    expect(lines.startOf(lines.at(900)!)).toEqual({ line: 3, column: 0 });
+    expect(lines.of({ line: 5, column: 0 })).toBe(null);
   });
 
   test("has no line when nothing renders text", () => {

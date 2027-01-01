@@ -24,6 +24,13 @@ function mount(spans: [number, number][]) {
   return { lines: sourcePlanLines(host, scroller, view), scroller };
 }
 
+/** `mount` for rows of which some are drawn. */
+function mountDrawn(spans: [number, number][]) {
+  const { lines, scroller } = mount(spans);
+  if (lines === null) throw new Error("the view has drawn no lines");
+  return { lines, scroller };
+}
+
 const ROWS: [number, number][] = [
   [0, 20],
   [20, 50],
@@ -31,21 +38,21 @@ const ROWS: [number, number][] = [
 ];
 
 test("a height finds the source line there, past a comment between two, the nearest", () => {
-  const { lines } = mount(ROWS);
+  const { lines } = mountDrawn(ROWS);
   expect(lines.at(25)).toEqual({ top: 20, bottom: 50 });
   expect(lines.at(60)).toEqual({ top: 20, bottom: 50 });
   expect(lines.at(9000)).toEqual({ top: 120, bottom: 140 });
 });
 
 test("a line and its source point lead to each other", () => {
-  const { lines } = mount(ROWS);
+  const { lines } = mountDrawn(ROWS);
   expect(lines.startOf({ top: 120, bottom: 140 })).toEqual({ line: 3, column: 0 });
   expect(lines.of({ line: 2, column: 0 })).toEqual({ top: 20, bottom: 50 });
   expect(lines.of({ line: 9, column: 0 })).toBe(null);
 });
 
 test("counts the lines between two, in either order", () => {
-  const { lines } = mount(ROWS);
+  const { lines } = mountDrawn(ROWS);
   const [first, , last] = ROWS.map(([top, bottom]) => ({ top, bottom }));
   expect(lines.count(first!, last!)).toBe(3);
   expect(lines.count(last!, first!)).toBe(3);
@@ -53,14 +60,14 @@ test("counts the lines between two, in either order", () => {
 });
 
 test("a press finds the line under it however far the view has scrolled since", () => {
-  const { lines, scroller } = mount(ROWS);
+  const { lines, scroller } = mountDrawn(ROWS);
   expect(lines.pressed(95)).toEqual({ top: 20, bottom: 50 });
   scroller.scrollTop = 130;
   expect(lines.pressed(95)).toEqual({ top: 120, bottom: 140 });
 });
 
 test("a line's height is the usual one, past rows shorter or taller than it", () => {
-  const { lines } = mount([
+  const { lines } = mountDrawn([
     [0, 4],
     [4, 24],
     [24, 44],
@@ -70,6 +77,18 @@ test("a line's height is the usual one, past rows shorter or taller than it", ()
   expect(lines.lineHeight).toBe(20);
 });
 
-test("has no line before the rows are drawn", () => {
-  expect(mount([]).lines.at(10)).toBe(null);
+test("the lines end above a closed fold, whose rows take no room", () => {
+  const { lines } = mountDrawn([
+    [0, 20],
+    [20, 40],
+    [0, 0],
+    [0, 0],
+  ]);
+  expect(lines.at(9000)).toEqual({ top: 20, bottom: 40 });
+  expect(lines.of({ line: 3, column: 0 })).toBe(null);
+  expect(lines.lineHeight).toBe(20);
+});
+
+test("has no lines before the rows are drawn", () => {
+  expect(mount([]).lines).toBeNull();
 });

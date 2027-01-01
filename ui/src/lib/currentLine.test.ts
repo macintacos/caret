@@ -458,7 +458,7 @@ test("a line with under a pixel left above a tall stack of comments gives way to
     { top: 422, bottom: 444 },
   ];
   host.measureLines = () => planLines(boxes, host.scroller);
-  line.place();
+  line.measure();
   scroll(21.4);
   scrollEnd();
   expect(landed.at(-1)).toBe(2);
@@ -505,6 +505,22 @@ describe("a glide", () => {
       for (const [i, top] of stopsTo(40, duration).entries()) expect(tops[i]).toBeCloseTo(top, 0);
     });
   }
+});
+
+test("a jump to a line that a fold hid until now goes there once it is measured", () => {
+  const { host, line, pass, current, landed } = mountLine();
+  const all = host.measureLines()!;
+  host.measureLines = () => ({ ...all, of: (p) => (p.line > 40 ? null : all.of(p)) });
+  line.place();
+  landed.length = 0;
+  host.point = { line: 60, column: 0 };
+  line.followPoint();
+  host.measureLines = () => all;
+  line.measure();
+  line.jump();
+  pass(1000);
+  expect(current()).toBe(60);
+  expect(landed).toEqual([60]);
 });
 
 test("a held key moves the plan at an even pace", () => {

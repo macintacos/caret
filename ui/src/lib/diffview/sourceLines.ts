@@ -4,19 +4,21 @@
 import { contentOrigin, defaultReader, type RectReader } from "$lib/geometry.ts";
 import { nearestSpan, type PlanLines, type Span } from "$lib/planLines.ts";
 
-/** The lines of the view `host` draws into `scroller`. */
+/** The lines of the view `host` draws into `scroller`; null while it has drawn none. */
 export function sourcePlanLines(
   host: HTMLElement,
   scroller: HTMLElement,
   read: RectReader = defaultReader,
-): PlanLines {
+): PlanLines | null {
   const originNow = () => contentOrigin(scroller, read(scroller)).top;
   const origin = originNow();
   const rows = [...(host.shadowRoot?.querySelectorAll("[data-line]") ?? [])];
-  const spans: Span[] = rows.map((row) => {
-    const { top, bottom } = read(row);
-    return { top: top - origin, bottom: bottom - origin };
-  });
+  const spans: Span[] = rows
+    .map((row) => read(row))
+    // The rows a closed fold hides, which are the plan's last, have no height.
+    .filter(({ top, bottom }) => bottom > top)
+    .map(({ top, bottom }) => ({ top: top - origin, bottom: bottom - origin }));
+  if (spans.length === 0) return null;
 
   const at = (y: number) => spans[nearestSpan(spans, y)] ?? null;
   const indexOf = (line: Span) => nearestSpan(spans, line.top);

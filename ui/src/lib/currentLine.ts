@@ -99,6 +99,8 @@ export interface CurrentLine {
   listen(): () => void;
   /** Measures a new layout, and puts the line back at the reading position in it. */
   place(): void;
+  /** Measures a new layout, for a move about to be made in it. */
+  measure(): void;
   /** Places the line for a layout already made, then lets `scroll` move the plan, and the
    * line with it. */
   placeThen(scroll: () => void): void;
@@ -167,14 +169,15 @@ export function createCurrentLine(
 
   function measure(): void {
     lines = host.measureLines();
-    const top = lines?.at(Number.NEGATIVE_INFINITY);
-    const foot = lines?.at(Number.POSITIVE_INFINITY);
+    if (lines === null) return;
+    const top = lines.at(Number.NEGATIVE_INFINITY);
+    const foot = lines.at(Number.POSITIVE_INFINITY);
     width = host.content.offsetWidth;
     height = host.scroller.clientHeight;
     const first = top ? midOf(top) : 0;
     page = { first, rest: Math.max(first + 1, Math.round(height * READING_AT)) };
     view.lay({ page, height, extent: pageExtent(foot ? midOf(foot) : 0, height, page) });
-    anchorLine = host.anchor && (lines?.of(host.anchor) ?? null);
+    anchorLine = host.anchor && lines.of(host.anchor);
   }
 
   /** Draws the line where it is. At rest it takes its line's height, else a plain line's. */
@@ -551,8 +554,9 @@ export function createCurrentLine(
     if (point === null) place();
     else if (closed || !samePoint(point, landed)) {
       const line = lines.of(point);
+      if (!line) return;
       landed = point;
-      if (line) goTo(line, duration);
+      goTo(line, duration);
     }
   }
 
@@ -576,6 +580,7 @@ export function createCurrentLine(
   return {
     listen,
     place,
+    measure,
     placeThen,
     scrollStill,
     followPoint,
