@@ -18,6 +18,7 @@ Find the row that matches what you came here to do, then follow the link.
 | See from the macOS menu bar whether a plan is waiting for review | [Show caret in the menu bar](how-to/menubar.md) |
 | Turn caret's sounds off | [Get notified about plans § Turn the sound off or down](how-to/notifications.md#turn-the-sound-off-or-down) |
 | Switch a plan between its source and a rendered preview | [Read a plan § Switch between the preview and the source view](how-to/read-a-plan.md#switch-between-the-preview-and-the-source-view) |
+| Show or hide the part of a plan folded as working detail | [Read a plan § Show or hide the working detail](how-to/read-a-plan.md#show-or-hide-the-working-detail) |
 | Tell which plans arrived while you were reading another one | [Get notified about plans § Find plans you have not read](how-to/notifications.md#find-plans-you-have-not-read) |
 | Clear a cmux pane's unread mark from a review | [Get notified about plans § Clear cmux unread marks](how-to/notifications.md#clear-cmux-unread-marks) |
 | Find out what the mark on the settings button means, or stop update notices | [Install caret § When an update is out](how-to/install.md#when-an-update-is-out) |
@@ -29,6 +30,7 @@ Find the row that matches what you came here to do, then follow the link.
 | Work out why caret isn't working, or gather a report to share | [Diagnose a problem](how-to/diagnostics.md) |
 | Understand how caret works, and how it hooks into your agent | [How caret works](explanation/how-caret-works.md) |
 | Call the review tool from a skill of your own | [Call the review tool from your own skill](how-to/review-tool.md) |
+| Have caret fold the working detail of a plan you write | [Call the review tool from your own skill § Mark the working detail](how-to/review-tool.md#mark-the-working-detail) |
 | Learn caret's internals before changing them | [`ARCHITECTURE.md` § How it works](ARCHITECTURE.md#how-it-works) |
 | Find where something lives in the source tree | [`ARCHITECTURE.md` § Layout](ARCHITECTURE.md#layout) |
 | Set up a local checkout for the first time, or find where tests live | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |

@@ -38,6 +38,9 @@ export interface PreviewCursorStore {
 export interface PreviewCursorDeps {
   lines(): string[];
   headingLines(): number[];
+  /** The last source line on screen: the plan's last, or the last above a closed fold. The
+   * stepping motions stop there; a heading or comment jump goes past it. */
+  lastLine(): number;
   /** Visual lines a half-page motion covers. */
   halfPage(): number;
   /** Where an unplaced cursor reveals: the reading position. */
@@ -51,7 +54,7 @@ export interface PreviewCursorDeps {
   last(): TextPoint | null;
   /** Scrolls `p` into view with scrolloff. */
   follow(p: TextPoint): void;
-  /** Scrolls `p` to rest near the top. */
+  /** Scrolls `p` to rest near the top, opening a closed fold over it. */
   jump(p: TextPoint): void;
   /** Scrolls `p` to rest at `where` — `zz`/`zt`/`zb`. */
   place(p: TextPoint, where: CursorPlacement): void;
@@ -68,12 +71,13 @@ export interface PreviewCursorDeps {
   /** The hovered stop, owned by the host. */
   focusedStop(): FocusedStop | null;
   setFocusedStop(stop: FocusedStop | null): void;
-  /** Scroll `stop`'s card or marker into view. */
+  /** Scroll `stop`'s card or marker into view, opening a closed fold over it. */
   followStop(stop: CommentStop): void;
   /** How many comment slots sit above `p`: a stop at slot `s` lies below `p` iff `s` is at
    * least this. */
   slotAt(p: TextPoint): number;
-  /** The first visual line below slot `slot`'s gap, or the last above it; null past the end. */
+  /** The first visual line on screen below slot `slot`'s gap, or the last above it; null past
+   * the end. */
   slotEdge(slot: number, edge: "below" | "above"): TextPoint | null;
 }
 
@@ -140,7 +144,7 @@ export function createPreviewCursor(
   ): TextPoint | null {
     const lines = deps.lines();
     const ctx = {
-      lineCount: lineCountOf(lines),
+      lineCount: JUMP_MOTIONS.has(motion) ? lineCountOf(lines) : deps.lastLine(),
       headingLines: deps.headingLines(),
       blankLines: blankLinesOf(lines),
       halfPage: 0,
@@ -193,6 +197,9 @@ export function createPreviewCursor(
     return focused == null ? -1 : stopIndex(stops, focused.ref);
   }
 
+  /** The stops `j`/`k` reach: those on screen. */
+  const shownStops = () => deps.stops().filter((s) => s.line <= deps.lastLine());
+
   /** Whether a move off a stop to `edge` passes `stop`'s gap; a `j` with nowhere to land
    * passes every stop below. */
   function passes(stop: CommentStop, edge: TextPoint | null, dir: 1 | -1): boolean {
@@ -203,7 +210,7 @@ export function createPreviewCursor(
   /** `j`/`k` off the hovered stop: to its slot's next stop, else past the slot. Reports
    * whether a stop was hovered. */
   function stepFromStop(dir: 1 | -1): boolean {
-    const stops = deps.stops();
+    const stops = shownStops();
     const i = focusedIndex(stops);
     const stop = stops[i];
     if (stop == null) return false;
@@ -230,7 +237,7 @@ export function createPreviewCursor(
   /** `j`/`k` from `from` to `to`: the stop whose gap lies between them, if any. A `j` that cannot
    * move counts as reaching Infinity, so a comment on the last line stays reachable. */
   function stopBetween(from: TextPoint, to: TextPoint, dir: 1 | -1): CommentStop | undefined {
-    const stops = deps.stops();
+    const stops = shownStops();
     const stuck = dir > 0 && !before(from, to);
     const end = stuck ? Number.POSITIVE_INFINITY : deps.slotAt(to);
     return stops[crossedStop(stops, deps.slotAt(from), end, dir)];

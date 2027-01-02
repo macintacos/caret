@@ -16,6 +16,7 @@ import {
   mergeFileRefSpans,
 } from "$lib/diffview/fileRefs.ts";
 import { buildLinkLayer } from "$lib/diffview/links.ts";
+import { FOLD_START } from "$lib/foldStart.ts";
 import { renderPlanMarkdown } from "$lib/planMarkdown.ts";
 import type { TextPoint } from "$lib/previewLines.ts";
 import { type PreviewFileRef, previewFileRefs } from "$lib/previewRefs.ts";
@@ -46,6 +47,28 @@ describe("PlanPreview", () => {
     flush();
 
     expect(checkbox(target, 'input[data-task="slashed"]').indeterminate).toBe(true);
+  });
+
+  test("folds its blocks from a line, and the next plan's blocks when its html changes", () => {
+    const plan = "# Plan\n\nShort.\n\n## Detail\n\nLong.\n";
+    const props = reactiveProps<{ html: string; foldedFrom: number | null }>({
+      html: renderPlanMarkdown(plan).html,
+      foldedFrom: 4,
+    });
+    const { target, flush } = render(PlanPreview, props);
+    flush();
+    const folded = () =>
+      target.querySelector(`.plan-preview > [${FOLD_START}]`)?.getAttribute("data-source-start") ??
+      null;
+    expect(folded()).toBe("5");
+
+    props.html = renderPlanMarkdown(`${plan}\nLonger.\n`).html;
+    flush();
+    expect(folded()).toBe("5");
+
+    props.foldedFrom = null;
+    flush();
+    expect(folded()).toBe(null);
   });
 
   test("hides an image that fails to load", () => {

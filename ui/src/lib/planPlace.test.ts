@@ -2,6 +2,7 @@ import "@ui/support/setup.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { SCROLL_TAKEOVER_SLOP } from "$lib/diffview/scroll.ts";
+import { markFoldStart } from "$lib/foldStart.ts";
 import { SCROLL_OFFSET_TOP } from "$lib/layout.ts";
 import { blockIndexForLine, holdPlace, holdThroughRewrap, previewTopLine } from "$lib/planPlace.ts";
 
@@ -90,6 +91,21 @@ describe("previewTopLine", () => {
   test("returns the last block's start when every block sits above the zone", () => {
     const { box, blocks } = preview(4, ZONE - 10 * BLOCK);
     expect(previewTopLine(TOP, box, blocks)).toBe(blocks[3]?.start ?? -1);
+  });
+
+  test("reads only the blocks above a closed fold", () => {
+    const blocksAbove = 2;
+    for (const [firstTop, topBlock] of [
+      [ZONE, 0],
+      [ZONE - BLOCK, 1],
+      [ZONE - 10 * BLOCK, 1],
+    ] as const) {
+      const { box, blocks } = preview(8, firstTop);
+      for (const child of [...box.children].slice(blocksAbove))
+        child.getBoundingClientRect = () => rect(0);
+      markFoldStart(box, box.children[blocksAbove] ?? null);
+      expect(previewTopLine(TOP, box, blocks)).toBe(blocks[topBlock]?.start ?? -1);
+    }
   });
 
   test("returns null with no blocks", () => {

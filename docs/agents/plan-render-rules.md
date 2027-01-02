@@ -6,8 +6,10 @@ renderer `ui/src/lib/planMarkdown.ts`, its source-line map `ui/src/lib/planSourc
 its code-block highlight pass `ui/src/lib/previewCode.ts`, its reference-tagging pass
 `ui/src/lib/previewRefs.ts`, its comment slots `ui/src/lib/previewComments.ts`, its search
 `ui/src/lib/previewSearch.ts`, its mount `ui/src/components/PlanPreview.svelte`, the
-source/preview surface table `ui/src/lib/planView.ts`, and the outline peek's copy of
-either surface `ui/src/lib/peekSnippet.ts`.*
+source/preview surface table `ui/src/lib/planView.ts`, the outline peek's copy of either
+surface `ui/src/lib/peekSnippet.ts`, and the working detail's fold
+`ui/src/lib/detailFold.ts`, `ui/src/lib/foldStart.ts` and
+`ui/src/components/DetailFoldControl.svelte`.*
 
 The **source view** renders a plan as **line-numbered markdown source**. Every decoration
 the reviewer sees is drawn over the characters they would copy. Everything up to § The
@@ -579,6 +581,37 @@ locator matches a closed peek.
 The copy reads `host` from `DiffPlanView` rather than from inside `SourceView`'s branch,
 so its `SURFACE_BEHAVIORS` row is what keeps it off `host` in compare. There `host` still
 names the source view that compare unmounted.
+
+### The working detail's fold
+
+`detailFold` hides the lines after a plan's mark on both surfaces, behind one control
+(`DetailFoldControl.svelte`). `ui/src/lib/detailFold.ts` finds the mark with marked's
+lexer, in the stored, reflowed plan. A mark does not count where the source view's fence
+scan (`codeBlockRanges`) draws code, because a closed fold would hide that whole code
+card, the mark included. `docs/how-to/review-tool.md` § Mark the working detail states the
+same rule for people who write plans, so change both together.
+
+- **Folded lines are hidden, never left out of the render.** `foldStart.ts` tags the first
+  folded block, and the first folded row in both of the source view's columns, with
+  `data-fold-start`. CSS hides that element and every sibling after it. The source map,
+  search, and the outline peek still read the whole plan, and opening the fold does not
+  render it again.
+- **Code that copies rows or blocks removes `data-fold-start` from the copy,** as
+  `peekSnippet.ts` does. Otherwise the copy is hidden too.
+- **Hidden text has no geometry.** Code that measures blocks or rows stops at the fold:
+  `shownCount` (`foldStart.ts`) for a walk over elements, and `lastShownLine`
+  (`DiffPlanView.svelte`) for one over lines, which the two cursor modules receive as
+  `lastLine`. An unbounded walk reads the zero-height boxes as standing at the top of the
+  viewport. A walk over text rects may pass the fold, because hidden text has none.
+- **Go to a line through `jumpTo`, or call `unfoldNow` first.** Both are in
+  `DiffPlanView.svelte`. `unfoldNow` opens the fold when the line is inside it, and
+  flushes, so an event handler measures the line where it now stands. An effect, or code
+  that measures after `tick()`, calls `unfold`, which opens it without the flush. An
+  effect that can act more than once calls it inside `untrack`: `unfold` reads the fold,
+  so the effect would otherwise run again when the plan changes.
+- **The control stands with the mark's last line.** In the preview it takes an overlay
+  slot of its own at `markLine + 0.5`, after any comment on that line. In the source view
+  it is the last item in that line's annotation row.
 
 ### Keeping the place across a flip
 

@@ -31,6 +31,36 @@ These also work in the preview:
 When you compare two versions to see what changed, caret shows the source view and hides
 the **Source** button. Leaving compare mode returns to the view you chose.
 
+## Show or hide the working detail
+
+A plan can mark where its [working detail](../reference/glossary.md#working-detail)
+starts. caret opens that plan on the part before it, with the rest folded under a
+**Show detail** button. The button says:
+
+- how many sections and lines are folded;
+- how many comments and unsent drafts the detail holds, when there are any;
+- that the detail is new or edited, when it changed since the previous version.
+
+Press `f`, or click the button, to show the detail, and again to hide it. Your browser
+remembers whether the detail is open for that review, however it was opened, across
+reloads and new versions. The next review opens folded. If you hide the detail while
+writing a comment in it, caret keeps your text as an unsent draft.
+
+While the detail is folded:
+
+- You can approve the plan or request changes.
+- The outline still lists the folded headings, and peeking at one shows its section.
+- Going to something in the detail shows it: a heading you pick, a link to a heading, a
+    comment you jump to, or a search match you go to with `enter` or `n`.
+- The keys for the next heading (`]]`) and for the next and previous comment (`]c` and
+    `[c`) can land in the detail, which shows it. Motions that step or scroll, such as `j`
+    and `G`, stop at the line above the button.
+- caret's search, opened with `/`, counts the matches in the detail. Your browser's own
+    find does not look there.
+
+The detail is never folded while you compare two versions. To fold the detail in plans you
+write, see [Mark the working detail](review-tool.md#mark-the-working-detail).
+
 ## Move between comments
 
 In both views, `j` and `k` also stop on each [comment](../reference/glossary.md#comment)

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { ThemedToken } from "shiki/core";
 
+import { markFoldStart } from "$lib/foldStart.ts";
 import type { Box, RectReader } from "$lib/geometry.ts";
 import { renderPlanMarkdown } from "$lib/planMarkdown.ts";
 import { createPlanSourceMap, type PlanSourceMap } from "$lib/planSourceMap.ts";
@@ -116,6 +117,17 @@ function grid(root: Element, width: number): Grid {
   };
   const rect: RectReader = (el) => ({ top: 0, bottom: bottoms.get(el) ?? 0, left: 0, right: 0 });
   return { read, blocksRead, rect };
+}
+
+/** `g` with the blocks from `first` on folded away: marked, and laid out nowhere. */
+function folded(root: Element, g: Grid, first: number): Pick<Grid, "read" | "rect"> {
+  const blocks = [...root.children];
+  markFoldStart(root, blocks[first] ?? null);
+  const hidden = (node: Node) => blocks.findIndex((b) => b.contains(node)) >= first;
+  return {
+    read: (range) => (hidden(range.startContainer) ? [] : g.read(range)),
+    rect: (el) => (hidden(el) ? { top: 0, bottom: 0, left: 0, right: 0 } : g.rect(el)),
+  };
 }
 
 /** The point at the start of the first occurrence of `needle`. */
@@ -525,6 +537,14 @@ describe("readingPoint", () => {
     expect(readingPoint(root, map, 25, g.read, padded)).toEqual({ line: 3, column: 0 });
   });
 
+  test("reads only the blocks above a closed fold", () => {
+    const { root, map } = mount("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n");
+    const g = folded(root, grid(root, 20), 2);
+    // Rows sit at 0 and 10; the zone is 13 below the top.
+    expect(readingPoint(root, map, -8, g.read, g.rect)).toEqual({ line: 1, column: 0 });
+    expect(readingPoint(root, map, 90, g.read, g.rect)).toEqual({ line: 3, column: 0 });
+  });
+
   test("measuring lines across blocks leaves at most one range alive", () => {
     const { root, map } = mount(`${LONG}\n\n${LONG}\n\n${LONG}\n`);
     const g = grid(root, 20);
@@ -671,6 +691,13 @@ describe("rowAt", () => {
       bottom: el === root.firstElementChild ? 300 : 310,
     });
     expect(rowAt(root, map, 100, g.read, padded)).toEqual({ line: 1, column: 40 });
+  });
+
+  test("reads only the blocks above a closed fold, and past them is their last line", () => {
+    const { root, map } = mount("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n");
+    const g = folded(root, grid(root, 20), 2);
+    expect(rowAt(root, map, 5, g.read, g.rect)).toEqual({ line: 1, column: 0 });
+    expect(rowAt(root, map, 500, g.read, g.rect)).toEqual({ line: 3, column: 0 });
   });
 
   test("over a block with no text, is the next block's first line, else the previous block's last", () => {

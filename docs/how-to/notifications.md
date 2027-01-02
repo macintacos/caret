@@ -67,8 +67,9 @@ caret plays a short sound at these moments:
 - Things you do while reading: starting, discarding, or dropping a comment; opening the
     outline's filter or a breadcrumb menu; opening, committing, stepping through, and
     closing search; entering or leaving line selection; switching plans; comparing
-    versions; showing or hiding the comments panel; opening or closing a file preview;
-    opening Settings or the shortcuts help; changing the theme; and copying code.
+    versions; showing or hiding a plan's working detail or the comments panel; opening or
+    closing a file preview; opening Settings or the shortcuts help; changing the theme;
+    and copying code.
 - On the waiting screen, clicking its `^` key or typing `^` to show the next carrot
     fact, the line of trivia at its foot.
 

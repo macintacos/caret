@@ -133,6 +133,33 @@ Open items first, then the log, newest first.
   paints the waiting plan as an inverse `warning` fill with a 🥕 emoji. Either align it
   with the 2026-11-05 OpenCode decision or record why the two hosts differ.
 
+## 2026-12-31: a plan's working detail opens folded
+
+The review page opens with a plan's working detail folded, so a reviewer starts on the one
+screen they have to decide on. The user's plans put that screen first, then a long detail
+part for whoever builds it.
+
+- **The plan marks the detail; caret doesn't guess it.** The mark is a horizontal rule
+  directly followed by an all-italic paragraph, which the user's plans already had. It
+  reads as a plain divider anywhere else, and a plan without it looks as it always did.
+- **One control, in the plan, where the detail starts.** The whole strip it sits in is the
+  button, so a tap anywhere on it works. It stays there once the detail is open, so the
+  same place closes it.
+- **The control says what a closed fold would hide:** its sections and lines, its comments
+  and unsent drafts, and whether it is new or edited since the previous version.
+- **`f` shows and hides it.** No other shortcut used `f`, and it stands for "fold".
+- **The cursor stops at a closed fold.** Stepping, `G` included, treats the line above the
+  control as the plan's last, so a reader working down with `j` never opens it by
+  accident. A key that names its target, such as `]]` for the next heading, can land in
+  the detail and opens it, as an outline row or a search match does.
+- **Typing a search doesn't open it.** The count includes folded matches, and the fold
+  opens once the reader goes to one. Otherwise each typed letter could open it.
+- **The outline doesn't mark folded headings.** They keep their counts and change dots,
+  and picking one opens the fold. A mark on every row would repeat what the control says
+  once.
+- **The choice is kept per review, in the browser.** A new review opens folded, because
+  its reader hasn't chosen yet.
+
 ## 2026-12-27: the review page fits a phone
 
 The user saw Safari's buttons cover the plan's text on the outer screen of an iPhone Duo,

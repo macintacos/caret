@@ -228,6 +228,13 @@ export const CANONICAL_KEYMAP: ShortcutEntry[] = [
     label: "Toggle compare/diff",
   },
   { id: "actions.toggleSource", keys: [{ key: "s" }], group: "actions", label: "Toggle source" },
+  // Enabled only while the plan on screen marks its detail (detailFold.ts).
+  {
+    id: "actions.toggleDetail",
+    keys: [{ key: "f" }],
+    group: "actions",
+    label: "Show or hide detail",
+  },
   {
     // EXC-832: / opens a vim-style full-text search of the plan, repurposed from
     // EXC-789's focus-contents-filter — this ticket owns / at the plan surface. The

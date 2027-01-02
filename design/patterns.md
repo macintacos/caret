@@ -773,6 +773,18 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
 - In the preview a file reference wears inline code's type whether or not it was
   backticked; its `--chip-ref` fill, glyph and raise set it apart from code. A prose link
   label keeps prose type (`ui/src/components/PlanPreview.svelte`).
+- **A plan's folded detail sits behind one control,** in both views
+  (`ui/src/components/DetailFoldControl.svelte`):
+  - It is a `tray` bed as wide as a comment card, standing where the detail starts, under
+    the line that marks it. The whole bed is the button, and its one cap sinks with it.
+  - The cap reads "Show detail" or "Hide detail", with a chevron that rotates over
+    `--dur-state`, and its key when shortcut hints are on. The detail itself appears and
+    goes with no motion, because its height is often many screens.
+  - Beside the cap, in `--ink-soft`, stands how much is folded. At the far end stand the
+    outline's marks: the novelty dot, here with its words ("Edited since v4"), the comment
+    count, and the unsent count. On a phone the marks wrap under the cap.
+  - The control stays when the detail is open. After a toggle, the plan scrolls if it must
+    to keep the control on screen.
 - Rendering rules live in [`plan-render-rules.md`](../docs/agents/plan-render-rules.md).
 
 ### Keyboard

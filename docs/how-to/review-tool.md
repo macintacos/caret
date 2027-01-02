@@ -35,6 +35,41 @@ session (OpenCode, pi) or from the MCP server (Claude Code). caret titles the re
 the plan's first `#` heading, else its first `##`, else its opening line, so open the plan
 with `# <title>`.
 
+## Mark the working detail
+
+Start the plan with what the reviewer has to read and decide. If the rest is
+[working detail](../reference/glossary.md#working-detail) for whoever carries the plan
+out, mark where it starts, and caret opens the review with it folded:
+
+```markdown
+- **After the first region,** check the error graph before the rest go on.
+
+---
+
+*Everything below is the working detail. Read a phase only where you want to go deeper.*
+
+## Phase details
+```
+
+The mark is the first horizontal rule in the plan that is directly followed by a paragraph
+that is all italic. Everything after that paragraph folds, to the end of the plan. The
+rule and the paragraph stay on screen, so use the paragraph to say what is folded. With
+nothing after the paragraph, nothing folds and no button shows.
+
+- Write the rule as `---` on a line of its own, with a blank line above it. A `---`
+    directly under a line of text makes that text a heading.
+- Keep the rule outside any list, quote, or code block. The `---` lines around YAML
+    front matter with no blank line inside it do not count. caret misses a mark below a
+    code block that shows an opening fence without its closing one.
+- Put nothing but blank lines between the rule and the paragraph.
+- Put the whole paragraph between the asterisks, its final punctuation included. It can
+    wrap over several lines.
+
+caret looks for the mark in every plan it shows, including one your agent host sends from
+its plan mode. The mark changes only what the review page shows first. caret still stores
+the whole plan, and the reviewer can show the detail at any time: see
+[Show or hide the working detail](read-a-plan.md#show-or-hide-the-working-detail).
+
 ## Send only plans
 
 caret reflows whatever it receives into its own plan layout and presents it as a plan, so

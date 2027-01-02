@@ -3,6 +3,7 @@
 // places are found by binary search over the preview's block spans, so a long plan is
 // never measured block by block.
 import { indexAtReadingZone, parkAt, SCROLL_TAKEOVER_SLOP } from "$lib/diffview/scroll.ts";
+import { shownCount } from "$lib/foldStart.ts";
 import type { SourceSpan } from "$lib/planMarkdown.ts";
 import type { TextPoint } from "$lib/planSourceMap.ts";
 
@@ -20,7 +21,7 @@ export function blockIndexForLine(blocks: readonly SourceSpan[], line: number): 
   return Math.min(lo, blocks.length - 1);
 }
 
-/** The first source line of the preview block at the reading zone, the last
+/** The first source line of the preview block at the reading zone, the last shown
  * block's when every block sits above it, or null with no blocks. `preview`'s
  * children are the blocks, `blocks[i]` the i-th child's span. */
 export function previewTopLine(
@@ -29,12 +30,13 @@ export function previewTopLine(
   blocks: readonly SourceSpan[],
 ): number | null {
   if (blocks.length === 0) return null;
+  const shown = shownCount(preview);
   const i = indexAtReadingZone(
-    blocks.length,
+    shown,
     (k) => (preview.children[k] as Element).getBoundingClientRect().bottom,
     scrollerTop,
   );
-  return (blocks[i ?? blocks.length - 1] as SourceSpan).start;
+  return (blocks[i ?? shown - 1] as SourceSpan).start;
 }
 
 export interface PlaceHold {
