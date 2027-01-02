@@ -12,14 +12,14 @@
   // outline beside it, the breadcrumbs in its header, and a line gutter for creating
   // comments. Clicking the gutter `+` opens an inline composer at the selected line
   // or range, and submitting creates a line-anchored {startLine, endLine} annotation
-  // in the autosave working copy. Saved comments and the open composer render inline
-  // in the library's per-line annotation rows (see annotationSlot.ts): the wrapper is
-  // fed one line annotation per anchored line so the library reserves the row, and
-  // the card/composer DOM is projected into that row's slot, so a comment sits
-  // between the code lines instead of floating over them. The wrapper owns the
-  // @pierre/diffs lifecycle and preserves the view instance across re-renders when
-  // the contentKey is unchanged, so scroll survives the 2s poll re-delivering the
-  // same version.
+  // in the autosave working copy. Saved comments render inline in the library's
+  // per-line annotation rows (see annotationSlot.ts): the wrapper is fed one line
+  // annotation per anchored line so the library reserves the row, and the card DOM is
+  // projected into that row's slot, so a comment sits between the code lines instead of
+  // floating over them. The open composer lies over the room its own row holds open. The
+  // wrapper owns the @pierre/diffs lifecycle and preserves the view instance across
+  // re-renders when the contentKey is unchanged, so scroll survives the 2s poll
+  // re-delivering the same version.
   //
   // A toggle in the plan header swaps the source view for a plan preview of the same text
   // rendered as HTML (PlanPreview), remembered per browser. The source view's own
@@ -132,7 +132,20 @@
   import { activeHeadingLine, extractHeadings, lineForSlug, slugForLine } from "$lib/toc.ts";
   import { DUO_WIDE_PX, NARROW_WIDTH_PX } from "$lib/layout.ts";
   import { onDuo } from "$lib/duo.ts";
-  import { sourcePlanLines, watchSourceLines } from "$lib/diffview/sourceLines.ts";
+  import { contentOrigin } from "$lib/geometry.ts";
+  import {
+    type Cutout,
+    type GlassEdges,
+    glassEdges,
+    glideTo,
+    type MainPane,
+    type Mark,
+    type Marks,
+    panesOver,
+    RIM_PX,
+  } from "$lib/glass.ts";
+  import { sourcePlanLines } from "$lib/diffview/sourceLines.ts";
+  import { sourceMarks, watchSourceMarks } from "$lib/diffview/sourceMarks.ts";
   import type { PlanLines } from "$lib/planLines.ts";
   import { slideLayout, type SlidePart } from "$lib/layoutSlide.ts";
   import { createPaneMove } from "$lib/paneMove.ts";
@@ -149,6 +162,7 @@
   import type { PeekTarget } from "$lib/outlinePeek.ts";
   import { previewSnippet, sourceSnippet } from "$lib/peekSnippet.ts";
   import {
+    FOLLOW_ANIM_MS,
     followBox,
     followStopBox,
     lineAtReadingZone,
@@ -161,7 +175,6 @@
   } from "$lib/diffview/scroll.ts";
   import { createPreviewCursor, type PreviewCursorStore } from "@/state/previewCursor.ts";
   import {
-    type BandBox,
     cursorBand,
     lastVisualLine,
     linesBand,
@@ -218,6 +231,7 @@
   import Icon from "@/components/Icon.svelte";
   import KbdCap from "@/components/KbdCap.svelte";
   import CodeBlockChrome from "@/components/CodeBlockChrome.svelte";
+  import PlanGlass, { type Drawn } from "@/components/PlanGlass.svelte";
   import ReadingLine from "@/components/ReadingLine.svelte";
   import RefHintBadge from "@/components/RefHintBadge.svelte";
   import FileDrawer from "@/components/FileDrawer.svelte";
@@ -437,9 +451,9 @@
   const inFold = (line: number): boolean => foldedFrom !== null && line >= foldedFrom;
 
   // The preview's comments, one slot per line they end on, in the order the source view's
-  // annotation row stacks them: thread, then the open composer, then draft markers. A
-  // slot's `start` is its earliest item's, so its gap opens under the row their text
-  // ends on.
+  // annotation row stacks them: the open composer under its glass, then the thread, then
+  // draft markers. A slot's `start` is its earliest item's, so its gap opens under the row
+  // their text ends on.
   type PreviewSlotItem =
     | { kind: "thread"; line: number; annotations: (typeof lineThreads)[number]["annotations"] }
     | { kind: "composer"; line: number; start: number }
@@ -451,10 +465,10 @@
   const previewSlots = $derived(
     planPreview && runs("commentThreads")
       ? groupBySlot<PreviewSlotItem>([
-          ...lineThreads.map((t) => ({ kind: "thread" as const, ...t })),
           ...(pending
             ? [{ kind: "composer" as const, line: pending.endLine, start: pending.startLine }]
             : []),
+          ...lineThreads.map((t) => ({ kind: "thread" as const, ...t })),
           ...draftMarkers.map((s) => ({
             kind: "marker" as const,
             line: s.endLine,
@@ -479,7 +493,7 @@
   const foldSlot = $derived(planPreview && fold ? fold.markLine + 0.5 : null);
   const slotStyle = (box: SlotBox | undefined): string | undefined =>
     box &&
-    `top: ${box.top}px; left: ${box.left}px; width: ${box.width}px; padding-inline: ${box.padStart}px ${box.padEnd}px`;
+    `top: ${box.top}px; left: ${box.left}px; width: ${box.width}px; padding-inline: ${box.padStart}px ${box.padEnd}px; --text-left: ${box.left + box.padStart}px`;
   // One string per set of slot spans: previewSlots re-derives on every annotation poll, and
   // re-observing and re-placing on each would bump the layout signal with nothing moved.
   const previewSlotKey = $derived(
@@ -620,9 +634,9 @@
     void previewLayoutRev;
     const map = previewSourceMap;
     const span = activeSpan;
-    // The open composer's rows wear the cited rows' band instead.
-    const banded = draftRows !== null && sameSpan(span, pendingSpan);
-    if (!runs("commentThreads") || !map || !span || banded) {
+    // The open composer's rows wear the glass instead.
+    const underGlass = holding && sameSpan(span, pendingSpan);
+    if (!runs("commentThreads") || !map || !span || underGlass) {
       clearCommentHighlight();
       return;
     }
@@ -2349,32 +2363,6 @@
     },
   });
 
-  // The band on screen and the point it marks. A step glides it, as the pointer glides
-  // the hover; a layout bump lands it.
-  let previewCursorBox = $state.raw<({ point: TextPoint; glide: boolean } & BandBox) | null>(
-    null,
-  );
-  let cursorLayout = -1;
-  $effect(() => {
-    const rev = previewLayoutRev;
-    const p =
-      !duo && runs("keyboardCursor") && surface === "preview" && focusedStop == null
-        ? previewCursor.point()
-        : null;
-    const map = p && previewSourceMap;
-    const previous = untrack(() => previewCursorBox);
-    const sameLayout = rev === cursorLayout;
-    cursorLayout = rev;
-    if (p == null || map == null || scrollEl == null || previewEl == null) {
-      previewCursorBox = null;
-      return;
-    }
-    const band = cursorBand(previewEl, scrollEl, map, p, lineHeightOf(previewEl));
-    const glide =
-      sameLayout && previous !== null && glidesFrom(previewEl, map, previous.point, p);
-    previewCursorBox = band && { point: p, glide, ...band };
-  });
-
   // Shift held: a press on either surface selects text rather than rows, so the pointer
   // shows the text cursor.
   let selectingText = $state(false);
@@ -2391,19 +2379,31 @@
     };
   });
 
-  // The pointer over the preview, for the hover band over the visual line under it, the
-  // "+" beside that line, and a comment drag's band over the rows its release cites.
-  // rAF-throttled like the source view's [data-hovered], re-read under a still pointer on
-  // scroll, and cleared when the pointer leaves the plan. Only a move glides the bands; a
-  // scroll, press or release lands them in place.
-  type PreviewPointer = { x: number; y: number; pressed: boolean; glide: boolean };
-  let pointer = $state.raw<PreviewPointer | null>(null);
+  // ----- The glass over the plan's lines -----
+
+  // The last input leads: the glass and the "+" go to the keyboard's line once a key has
+  // moved it, and to the mouse's once the mouse has moved.
+  let keysLead = $state(false);
+  let lastInputWasKey = false;
+  $effect(() => {
+    void [keyboardStore.cursorLine, keyboardStore.cursorPoint, focusedStop];
+    if (lastInputWasKey) keysLead = true;
+  });
+
+  // The pointer over the plan, which the preview finds its hovered row from. rAF-throttled,
+  // re-read under a still pointer on scroll, and cleared when the pointer leaves the plan.
+  // Only a move may glide a pane: a scroll, a press or a release lands it.
+  type PlanPointer = { x: number; y: number; pressed: boolean };
+  let pointer = $state.raw<PlanPointer | null>(null);
+  let pointerMoved = false;
+  let mouseOnPlan = $state(false);
   let plusEl = $state<HTMLButtonElement | undefined>();
   $effect(() => {
     const scroller = scrollEl;
-    if (duo || scroller == null || surface !== "preview" || !runs("textComments")) return;
+    if (duo || scroller == null || !runs("glass")) return;
     let raf = 0;
-    let at: PreviewPointer | null = null;
+    let at: PlanPointer | null = null;
+    let last = { x: NaN, y: NaN };
     const schedule = () => {
       if (raf === 0)
         raf = requestAnimationFrame(() => {
@@ -2411,46 +2411,239 @@
           pointer = at;
         });
     };
-    // On window, so a drag that leaves the plan keeps its band.
+    // On window, so a drag that leaves the plan keeps its pane, and captured, so this knows who
+    // leads before the library marks the row.
     const onPointer = (event: PointerEvent) => {
+      const { clientX: x, clientY: y, buttons, type } = event;
+      // The browser and the source view's re-hover repeat a move after a scroll.
+      const moved = type === "pointermove" && (x !== last.x || y !== last.y);
+      last = { x, y };
+      pointerMoved = moved;
+      if (moved || type === "pointerdown") lastInputWasKey = keysLead = false;
+      // The re-hover says it is a mouse whatever it repeats.
+      if (event.isTrusted)
+        mouseOnPlan =
+          event.pointerType !== "touch" &&
+          event.target instanceof Node &&
+          scroller.contains(event.target);
+
       // Pressing the "+" keeps its line hovered until the click lands.
       const onPlus = event.target instanceof Node && plusEl?.contains(event.target) === true;
-      if (event.type === "pointerdown" && onPlus) return;
-      const { clientX: x, clientY: y, buttons, type } = event;
-      at = { x, y, pressed: buttons !== 0, glide: type === "pointermove" };
+      if (type === "pointerdown" && onPlus) return;
+      at = { x, y, pressed: buttons !== 0 };
       schedule();
     };
+    const onKey = () => (lastInputWasKey = true);
     const onScroll = () => {
+      pointerMoved = false;
       if (at === null) return;
-      at = { ...at, glide: false };
+      at = { ...at };
       schedule();
     };
     const onLeave = (event: PointerEvent) => {
       if (event.buttons !== 0) return;
+      mouseOnPlan = false;
       at = null;
       schedule();
     };
     const events = ["pointermove", "pointerdown", "pointerup", "pointercancel"] as const;
-    for (const type of events) window.addEventListener(type, onPointer, { passive: true });
+    const listening = { passive: true, capture: true };
+    for (const type of events) window.addEventListener(type, onPointer, listening);
+    window.addEventListener("keydown", onKey, listening);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     scroller.addEventListener("pointerleave", onLeave, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
       pointer = null;
-      for (const type of events) window.removeEventListener(type, onPointer);
+      for (const type of events) window.removeEventListener(type, onPointer, listening);
+      window.removeEventListener("keydown", onKey, listening);
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("pointerleave", onLeave);
     };
   });
 
-  // ----- The current line under a finger, on a Duo -----
-  let readingLine = $state<ReturnType<typeof ReadingLine>>();
+  // Bumped when the source view's rows may have moved, and when one is marked.
   let sourceLayoutRev = $state(0);
+  let sourceMarkRev = $state(0);
   $effect(() => {
-    if (!duo || !runs("readingLine") || surface === "preview" || host == null) return;
-    return watchSourceLines(host, () => sourceLayoutRev++);
+    if (!runs("glass") || surface === "preview" || host == null) return;
+    return watchSourceMarks(host, (what) => {
+      if (what === "layout") sourceLayoutRev++;
+      else sourceMarkRev++;
+    });
   });
 
+  /** Where a press on the preview began, while it drags out a comment's lines. */
+  let dragAnchor = $state.raw<TextPoint | null>(null);
+
+  const lineHeightOf = (el: Element) => Number.parseFloat(getComputedStyle(el).lineHeight);
+
+  /** The preview's visual lines from `a`'s through `b`'s, in either order. */
+  function previewMark(
+    { root, scroller, map }: PreviewGeometry,
+    a: TextPoint,
+    b: TextPoint = a,
+  ): Mark | null {
+    const [from, to] = [a, b].map((p) => cursorBand(root, scroller, map, p, lineHeightOf(root)));
+    if (!from || !to) return null;
+    const { top, height } = spanBands(from, to);
+    const [start, end] = from.top <= to.top ? [a, b] : [b, a];
+    return { start, end, top, height, wide: false };
+  }
+
+  /** The lines the open comment box is on. */
+  function pendingMark({ root, scroller, map }: PreviewGeometry): Mark | null {
+    const span = pendingSpan;
+    const band = span && linesBand(root, scroller, map, span, lineHeightOf(root));
+    if (!band) return null;
+    const { top, height } = band;
+    const at = (line: number) => ({ line, column: 0 });
+    return { start: at(span.start), end: at(span.end), top, height, wide: false };
+  }
+
+  /** The row a still pointer points at: over the preview root's text and padding, and over the
+   * "+", which keeps its line; not over a slot or the code chrome. */
+  function hoveredRow(
+    { root, map }: PreviewGeometry,
+    { x, y }: PlanPointer,
+    previous: TextPoint | null,
+  ): TextPoint | null {
+    const target = document.elementFromPoint(x, y);
+    if (target !== null && plusEl?.contains(target) === true) return previous;
+    return target !== null && root.contains(target) ? rowAt(root, map, y) : null;
+  }
+
+  /** A view's marks, the sides of the glass over them, and the "+". */
+  interface PlanMarks extends Marks {
+    edges: GlassEdges;
+    /** What the source view can't lift over the glass. */
+    cutouts: Cutout[];
+    /** The line the preview's "+" stands beside, and whether it comments on a selection. */
+    previewPlus: { on: Mark; width: number; selection: boolean } | null;
+  }
+
+  function previewMarks(geometry: PreviewGeometry, previous: PlanMarks | null): PlanMarks {
+    const { root, scroller, map } = geometry;
+    const at = pointer;
+    const point = duo || focusedStop != null ? null : previewCursor.point();
+    const cursor = point && previewMark(geometry, point);
+    const hovered =
+      at && !at.pressed && hoveredRow(geometry, at, previous?.hover?.start ?? null);
+    const hover = hovered ? previewMark(geometry, hovered) : null;
+
+    const dragged = dragAnchor && at && rowAt(root, map, at.y);
+    const dragEnd = dragged ? previewMark(geometry, dragged) : null;
+    const anchor = cursor && pending == null ? previewCursor.anchor() : null;
+    const held =
+      dragAnchor && dragged
+        ? previewMark(geometry, dragAnchor, dragged)
+        : (pendingMark(geometry) ?? (anchor && point && previewMark(geometry, anchor, point)));
+
+    const selecting = anchor !== null && dragEnd === null;
+    const on = dragEnd ?? (selecting ? cursor : keysLead ? null : hover);
+    const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(root);
+    const left = contentOrigin(scroller, scroller.getBoundingClientRect()).left;
+    const column = root.getBoundingClientRect().right - left - Number.parseFloat(paddingInlineEnd);
+    return {
+      held,
+      hover,
+      cursor,
+      edges: glassEdges({ plan: scroller.clientWidth, column }),
+      cutouts: [],
+      previewPlus: on && {
+        on,
+        width: Number.parseFloat(paddingInlineStart),
+        selection: selecting,
+      },
+    };
+  }
+
+  function planMarks(previous: PlanMarks | null): PlanMarks | null {
+    if (scrollEl == null || !runs("glass")) return null;
+    if (surface === "preview") {
+      const geometry = previewGeometry();
+      return geometry && previewMarks(geometry, previous);
+    }
+    const lastLine = keysLead ? null : (previous?.hover?.start.line ?? null);
+    const marks = host ? sourceMarks(host, scrollEl, mouseOnPlan ? { lastLine } : null) : null;
+    const plan = scrollEl.clientWidth;
+    return (
+      marks && { ...marks, edges: glassEdges({ plan, column: marks.column }), previewPlus: null }
+    );
+  }
+
+  /** Whether two lines are near enough to glide between: gliding further would trail the
+   * pointer or the key. */
+  function near(a: TextPoint, b: TextPoint): boolean {
+    if (surface !== "preview") return Math.abs(a.line - b.line) <= 2;
+    const geometry = previewGeometry();
+    return geometry !== null && withinLines(geometry.root, geometry.map, a, b, 2);
+  }
+
+  let marked = $state.raw<PlanMarks | null>(null);
+  let glass = $state.raw<{
+    main: Drawn<MainPane> | null;
+    second: Drawn | null;
+    cursor: Drawn | null;
+    previewPlus: Drawn | null;
+  } | null>(null);
+  let glassLayout = -1;
+  let markedContent = "";
+  $effect(() => {
+    void sourceMarkRev;
+    const rev = surface === "preview" ? previewLayoutRev : sourceLayoutRev;
+    const from = untrack(() => glass);
+    // In another text, the mouse's last line is another line.
+    const sameText = contentKey === markedContent;
+    markedContent = contentKey;
+    const marks = planMarks(sameText ? untrack(() => marked) : null);
+    const moves = rev === glassLayout && (keysLead || pointerMoved);
+    glassLayout = rev;
+    marked = marks;
+    if (marks === null) {
+      glass = null;
+      return;
+    }
+
+    const by = { now: performance.now(), moves, near, duration: FOLLOW_ANIM_MS };
+    const draw = <M extends Mark>(to: M | null, was: Drawn | null = null): Drawn<M> | null =>
+      to && { ...to, ...glideTo(was, to, by) };
+    const { main, second } = panesOver(marks, { keysLead, composing: pending != null });
+    glass = {
+      main: draw(main, from?.main),
+      second: draw(second, from?.second),
+      cursor: draw(marks.cursor, from?.cursor),
+      previewPlus: draw(marks.previewPlus?.on ?? null, from?.previewPlus),
+    };
+  });
+  const holding = $derived(glass?.main?.held === true);
+
+  // The open comment box stands under its lines' glass. In the source view it lies over the
+  // plan, because a code block would clip it and the line numbers cover it, and its room in
+  // the rows is a blank as tall.
+  const COMPOSER_GAP_PX = RIM_PX + 3;
+  let composerHeight = $state(0);
+  let composerTop = $state<number | null>(null);
+  $effect(() => {
+    void [previewLayoutRev, sourceLayoutRev, slotBoxes];
+    composerTop = pending && scrollEl ? footOfPending(pending.endLine, scrollEl) : null;
+  });
+
+  function footOfPending(line: number, scroller: HTMLElement): number | null {
+    if (surface === "preview") {
+      const geometry = previewGeometry();
+      const mark = geometry && pendingMark(geometry);
+      return mark && mark.top + mark.height + COMPOSER_GAP_PX;
+    }
+    const row = host?.shadowRoot?.querySelector(`[data-content] [data-line="${line}"]`);
+    const { top, bottom } = row?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
+    // A closed fold hides its rows.
+    if (bottom <= top) return null;
+    return bottom - contentOrigin(scroller, scroller.getBoundingClientRect()).top + COMPOSER_GAP_PX;
+  }
+
+  // ----- The current line under a finger, on a Duo -----
+  let readingLine = $state<ReturnType<typeof ReadingLine>>();
   /** How many saved comments are being edited. */
   let openEdits = $state(0);
   function countEdit(): () => void {
@@ -2497,171 +2690,7 @@
     return geometry && rowAt(geometry.root, geometry.map, y);
   }
 
-  const lineHeightOf = (el: Element) => Number.parseFloat(getComputedStyle(el).lineHeight);
-
-  type PreviewHover = {
-    row: TextPoint;
-    band: BandBox;
-    /** The "+"'s lane: the preview's left padding. */
-    plus: { left: number; width: number };
-    glide: boolean;
-  };
-  let hover = $state.raw<PreviewHover | null>(null);
-  let hoverLayout = -1;
-  $effect(() => {
-    const rev = previewLayoutRev;
-    const at = pointer;
-    const geometry = previewGeometry();
-    const previous = untrack(() => hover);
-    hover =
-      at && !at.pressed && geometry
-        ? hoverAt(geometry, at, previous, rev === hoverLayout)
-        : null;
-    hoverLayout = rev;
-  });
-
-  /** The hover a still pointer `at` shows: over the preview root's text and padding, and
-   * over the "+", which keeps its line; not over a slot or the code chrome. */
-  function hoverAt(
-    geometry: PreviewGeometry,
-    at: PreviewPointer,
-    previous: PreviewHover | null,
-    sameLayout: boolean,
-  ): PreviewHover | null {
-    const target = document.elementFromPoint(at.x, at.y);
-    const onPlus = target !== null && plusEl?.contains(target) === true;
-    if (!onPlus && (target === null || !geometry.root.contains(target))) return null;
-    const row = onPlus ? previous?.row : rowAt(geometry.root, geometry.map, at.y);
-    return row ? rowHover(geometry, row, previous, at.glide && sameLayout) : null;
-  }
-
-  /** Whether a band moving from `from`'s row to `to`'s glides: a flick or a jump of more
-   * than two rows lands in place, as gliding that far would trail the pointer or key. */
-  const glidesFrom = (root: Element, map: PlanSourceMap, from: TextPoint, to: TextPoint) =>
-    withinLines(root, map, from, to, 2);
-
-  /** The hover over `row`, gliding from `previous` when `glide` allows and the two are near. */
-  function rowHover(
-    { root, scroller, map }: PreviewGeometry,
-    row: TextPoint,
-    previous: PreviewHover | null,
-    glide: boolean,
-  ): PreviewHover | null {
-    const band = cursorBand(root, scroller, map, row, lineHeightOf(root));
-    if (!band) return null;
-    return {
-      row,
-      band,
-      plus: laneBeside({ root }, band),
-      glide: glide && previous !== null && glidesFrom(root, map, previous.row, row),
-    };
-  }
-
-  function laneBeside(
-    { root }: Pick<PreviewGeometry, "root">,
-    band: BandBox,
-  ): PreviewHover["plus"] {
-    return {
-      left: band.left,
-      width: Number.parseFloat(getComputedStyle(root).paddingInlineStart),
-    };
-  }
-
-  // The keyboard cursor's band wins its own line, as [data-caret-cursor] does in source.
-  const hoverBandShown = $derived(
-    hover != null &&
-      (previewCursorBox == null || Math.abs(hover.band.top - previewCursorBox.top) > 1),
-  );
-
-  /** A comment drag: one band over the rows from its press's through the pointer's, and the
-   * hover over the pointer's row, whose "+" rides with it as the source gutter's does. */
-  type PreviewDrag = { band: BandBox; end: PreviewHover };
-  let dragAnchor = $state.raw<TextPoint | null>(null);
-  let drag = $state.raw<PreviewDrag | null>(null);
-  let dragLayout = -1;
-  $effect(() => {
-    const rev = previewLayoutRev;
-    const anchor = dragAnchor;
-    const at = pointer;
-    const geometry = previewGeometry();
-    const previous = untrack(() => drag?.end ?? null);
-    drag =
-      anchor && at && geometry ? dragAt(geometry, anchor, at, previous, rev === dragLayout) : null;
-    dragLayout = rev;
-  });
-
-  function dragAt(
-    geometry: PreviewGeometry,
-    anchor: TextPoint,
-    at: PreviewPointer,
-    previous: PreviewHover | null,
-    sameLayout: boolean,
-  ): PreviewDrag | null {
-    const { root, scroller, map } = geometry;
-    const row = rowAt(root, map, at.y);
-    const end = row && rowHover(geometry, row, previous, at.glide && sameLayout);
-    const start = cursorBand(root, scroller, map, anchor, lineHeightOf(root));
-    if (!end || !start) return null;
-    return { band: spanBands(start, end.band), end };
-  }
-
-  /** Visual mode banded as a drag is: from the anchor's row through the cursor's, which
-   * carries the "+" and glides as the cursor does. An open composer hides it, as the
-   * source's `selectedRange` does. */
-  let visual = $state.raw<PreviewDrag | null>(null);
-  $effect(() => {
-    void previewLayoutRev;
-    const cursor = previewCursorBox;
-    const anchor =
-      cursor && runs("keyboardComments") && pending == null ? previewCursor.anchor() : null;
-    const geometry = previewGeometry();
-    visual = anchor && cursor && geometry ? visualAt(geometry, anchor, cursor) : null;
-  });
-
-  function visualAt(
-    geometry: PreviewGeometry,
-    anchor: TextPoint,
-    cursor: NonNullable<typeof previewCursorBox>,
-  ): PreviewDrag | null {
-    const { root, scroller, map } = geometry;
-    const start = cursorBand(root, scroller, map, anchor, lineHeightOf(root));
-    if (!start) return null;
-    const end = {
-      row: cursor.point,
-      band: cursor,
-      plus: laneBeside(geometry, cursor),
-      glide: cursor.glide,
-    };
-    return { band: spanBands(start, cursor), end };
-  }
-  const plusAt = $derived(drag?.end ?? visual?.end ?? hover);
-
-  /** The rows a comment cites, banded, with the source gutter's selection bar down the "+"
-   * lane: a drag's while it runs, then the open composer's while it drafts, else visual
-   * mode's, as the source view's `selectedRange` holds its lines. */
-  type CitedRows = { band: BandBox; lane: PreviewHover["plus"]; glide: boolean };
-  let draftRows = $state.raw<CitedRows | null>(null);
-  $effect(() => {
-    void previewLayoutRev;
-    const geometry = previewGeometry();
-    draftRows = geometry && pending ? rowsOfLines(geometry, spanOf(pending)) : null;
-  });
-
-  function rowsOfLines(geometry: PreviewGeometry, lines: SourceSpan): CitedRows | null {
-    const { root, scroller, map } = geometry;
-    const band = linesBand(root, scroller, map, lines, lineHeightOf(root));
-    return band && { band, lane: laneBeside(geometry, band), glide: false };
-  }
-  const rowsOf = (d: PreviewDrag): CitedRows => ({
-    band: d.band,
-    lane: d.end.plus,
-    glide: d.end.glide,
-  });
-  const citedRows = $derived<CitedRows | null>(
-    drag ? rowsOf(drag) : (draftRows ?? (visual && rowsOf(visual))),
-  );
-
-  // The live visual selection, ascending — mirrored into SourceView's amber band through
+  // The live visual selection, ascending — mirrored into SourceView's marked rows through
   // `selectedRange` while visual mode is active, so extending it with j/k grows the
   // highlight in step.
   const visualSelection = $derived(
@@ -3289,10 +3318,10 @@
   // drawn as a host-side bracket rail in the gutter (bracketLayer) so a multi-line
   // span shows which lines belong to it — the card/marker anchors to endLine only.
   // The OPEN composer (`pending`) is deliberately omitted (EXC-664): while it's
-  // open the full-bleed selection band already marks its range, so a bracket there
-  // would just double the cue. A version switch swaps `host` (the SourceView
-  // recreates on contentKey), and the action re-observes the new host and
-  // re-measures so no stale rail survives.
+  // open the held glass already marks its range, so a bracket there would just
+  // double the cue. A version switch swaps `host` (the SourceView recreates on
+  // contentKey), and the action re-observes the new host and re-measures so no
+  // stale rail survives.
   // A span's rail stops where a closed fold starts.
   const bracketSpans = $derived<BracketSpan[]>(
     [...lineAnnotations, ...scratches]
@@ -3517,6 +3546,9 @@
       class="diff-plan"
       data-view-flip={viewFlipped ? planView : undefined}
       style:--preview-font-size={previewFontSize}
+      style:--glass-left={marked && `${marked.edges.left}px`}
+      style:--glass-width={marked && `${marked.edges.width}px`}
+      style:--composer-gap="{COMPOSER_GAP_PX}px"
       bind:this={scrollEl}
       onmouseenter={showDragHint}
       role="presentation"
@@ -3628,6 +3660,16 @@
           />
         {/key}
       {/if}
+      {#if marked && glass}
+        <PlanGlass
+          edges={marked.edges}
+          main={glass.main}
+          second={glass.second}
+          cursor={glass.cursor}
+          joined={pending != null && dragAnchor === null && dragRange === undefined}
+          cutouts={marked.cutouts}
+        />
+      {/if}
       {#if showDiff}
         <!-- Compare mode: a diff between the selected version pair. Base is the
              reference version (the default base is the current version) and renders
@@ -3669,29 +3711,6 @@
           selectText={selectingText}
           {foldedFrom}
         />
-        <!-- Before the chrome and slots, which the cited rows' band runs under. -->
-        {#if citedRows}
-          <div
-            class="preview-drag"
-            data-caret-preview-drag
-            data-glide={citedRows.glide ? "" : undefined}
-            aria-hidden="true"
-            style:top="{citedRows.band.top}px"
-            style:left="{citedRows.band.left}px"
-            style:width="{citedRows.band.width}px"
-            style:height="{citedRows.band.height}px"
-          ></div>
-          <div
-            class="preview-drag-bar"
-            data-caret-preview-drag-bar
-            data-glide={citedRows.glide ? "" : undefined}
-            aria-hidden="true"
-            style:top="{citedRows.band.top}px"
-            style:left="{citedRows.lane.left}px"
-            style:width="{citedRows.lane.width}px"
-            style:height="{citedRows.band.height}px"
-          ></div>
-        {/if}
         {@render codeChrome()}
         <!-- Comment slots sit outside the preview root, which holds only the rendered HTML
              the source map and place-keeping index and the slots' empty gaps. -->
@@ -3717,7 +3736,13 @@
                 </div>
               {:else if item.kind === "composer"}
                 {#key `${item.start}:${item.line}`}
-                  <div data-slot-line={item.line} data-span-start={item.start} use:releasesSpans>
+                  <div
+                    class="composer-place"
+                    style:margin-top={box && composerTop !== null ? `${composerTop - box.top}px` : undefined}
+                    data-slot-line={item.line}
+                    data-span-start={item.start}
+                    use:releasesSpans
+                  >
                     {@render openComposer({ startLine: item.start, endLine: item.line })}
                   </div>
                 {/key}
@@ -3740,45 +3765,16 @@
             {@render detailControl()}
           </div>
         {/if}
-        {#if previewCursorBox}
-          <div
-            class="preview-cursor"
-            data-caret-preview-cursor
-            data-line={previewCursorBox.point.line}
-            data-glide={previewCursorBox.glide ? "" : undefined}
-            aria-hidden="true"
-            style:top="{previewCursorBox.top}px"
-            style:left="{previewCursorBox.left}px"
-            style:width="{previewCursorBox.width}px"
-            style:height="{previewCursorBox.height}px"
-          ></div>
-        {/if}
-        <!-- Hidden rather than gone under the cursor's row, so it glides off it. -->
-        {#if hover}
-          <div
-            class="preview-hover"
-            data-caret-preview-hover
-            data-line={hover.row.line}
-            data-glide={hover.glide ? "" : undefined}
-            aria-hidden="true"
-            style:visibility={hoverBandShown ? undefined : "hidden"}
-            style:top="{hover.band.top}px"
-            style:left="{hover.band.left}px"
-            style:width="{hover.band.width}px"
-            style:height="{hover.band.height}px"
-          ></div>
-        {/if}
-        {#if plusAt}
-          {@const row = plusAt.row}
+        {#if marked?.previewPlus && glass?.previewPlus}
+          {@const { start: row, top, height, glide } = glass.previewPlus}
           <!-- Visual mode's "+" comments on its selection, as `c` does. -->
-          {@const selection = plusAt === visual?.end}
+          {@const { selection, width } = marked.previewPlus}
           <div
             class="preview-plus"
-            data-glide={plusAt.glide ? "" : undefined}
-            style:top="{plusAt.band.top}px"
-            style:left="{plusAt.plus.left}px"
-            style:width="{plusAt.plus.width}px"
-            style:height="{plusAt.band.height}px"
+            data-glide={glide ? "" : undefined}
+            style:top="{top}px"
+            style:width="{width}px"
+            style:height="{height}px"
           >
             <button
               type="button"
@@ -3837,6 +3833,7 @@
           currentMatchIndex={keyboardStore.searchIndex}
           {reflowedBlocks}
           selectText={selectingText}
+          {keysLead}
           {foldedFrom}
         />
         <!-- The comment-span bracket overlay: rounded gutter rails marking each
@@ -3871,28 +3868,34 @@
             onActivate={() => openFileRef(hint.span, refHintToken(host, hint))}
           />
         {/each}
-        <!-- Saved comments and the open composer are projected into the library's
-             per-line annotation rows (slotInto), so they render inline between the
-             code lines at their anchor line rather than floating over them. One node
-             per line carries that line's slot; multiple comments on a line stack
-             inside it as a single ordered thread. -->
+        <!-- Saved comments are projected into the library's per-line annotation rows
+             (slotInto), so they render inline between the code lines at their anchor
+             line rather than floating over them. One node per line carries that
+             line's slot; multiple comments on a line stack inside it as a single
+             ordered thread. -->
         {#each lineThreads as thread (thread.line)}
           <div use:slotInto={{ host, line: thread.line }}>{@render commentThread(thread.annotations)}</div>
         {/each}
         {#if pending}
-          <!-- Key the whole composer host container per range, not just the inner
-               SourceComposer. This <div> is the node slotInto projects into the
-               library's annotation row; keying only the composer left it mounted
-               across a range switch, so slotInto reassigned its slot in place, and
-               that reprojection stripped the just-focused editor's DOM caret while
-               CodeMirror kept its offset — the first Backspace then jumped the caret
-               to the start (EXC-780). Remounting the container gives a fresh slot
-               placement on each switch. The key still gives each line a clean
-               composer (SourceComposer/MarkdownEditor seed their text once at mount);
-               the dismissed line's text is retained as a scratch by openRange, so
-               nothing is lost. -->
-          {#key `${pending.startLine}:${pending.endLine}`}
-            <div use:slotInto={{ host, line: pending.endLine }}>{@render openComposer(pending)}</div>
+          <!-- Keyed per range, because SourceComposer/MarkdownEditor seed their text once at
+               mount. openRange keeps the dismissed range's text as a scratch. -->
+          {@const key = `${pending.startLine}:${pending.endLine}`}
+          {#key key}
+            <div
+              style:height="{COMPOSER_GAP_PX + composerHeight}px"
+              use:slotInto={{ host, line: pending.endLine, first: true }}
+            ></div>
+          {/key}
+          {#key key}
+            <div
+              class="composer-place over-rows"
+              data-annotation-slot
+              data-unmeasured={composerTop === null ? "" : undefined}
+              style:top="{composerTop ?? 0}px"
+              bind:offsetHeight={composerHeight}
+            >
+              {@render openComposer(pending)}
+            </div>
           {/key}
         {/if}
         <!-- Retained scratch drafts: an unsubmitted composer dismissed with typed
@@ -4052,14 +4055,26 @@
      .plan-preview's block margin, is the gap before the next block. */
   .preview-slot {
     position: absolute;
+    z-index: 1;
     padding-block-end: calc(var(--text-base) * var(--preview-scale));
     font-size: var(--text-base);
   }
   /* Not visibility: hidden — a composer mounting here focuses at once, and a hidden element
      can't take focus. */
-  .preview-slot[data-unmeasured] {
+  :is(.preview-slot, .composer-place)[data-unmeasured] {
     opacity: 0;
     pointer-events: none;
+  }
+  /* The open comment box takes its glass's sides. */
+  .composer-place {
+    width: var(--glass-width);
+    margin: var(--composer-gap) 0 0 calc(var(--glass-left) - var(--text-left));
+  }
+  .composer-place.over-rows {
+    position: absolute;
+    left: var(--glass-left);
+    z-index: 1;
+    margin: 0;
   }
   /* The body row under the top bar: the outline column, when it stands, beside the
      surface. As a .shell grid item it would floor at its content's intrinsic width, so
@@ -4445,60 +4460,17 @@
     height: 33.333vh;
   }
 
-  /* Translucent ink, so it reads as the source band over paper without hiding the
-     text beneath it. */
-  .preview-cursor {
-    position: absolute;
-    pointer-events: none;
-    /* Keep in sync with coreStyles.ts's [data-caret-cursor] rules. */
-    background: color-mix(in lab, var(--ink) 7%, transparent);
-    box-shadow: inset 3px 0 0 0 var(--ink);
-  }
-
-  /* The source view's hover grey: the library mixes 3% (light) or 9% (dark) of
-     --diffs-bg-hover-override, which diffview.css binds to --ink, into the row. */
-  .preview-hover {
-    position: absolute;
-    pointer-events: none;
-    background: color-mix(in lab, var(--ink) 9%, transparent);
-  }
-  :global([data-theme="light"]) .preview-hover {
-    background: color-mix(in lab, var(--ink) 3%, transparent);
-  }
-  /* The keyboard visual selection's wash. */
-  .preview-drag {
-    position: absolute;
-    pointer-events: none;
-    background: var(--accent-wash);
-  }
-  /* The source gutter's selection ticks as one bar, centred in the "+" lane and inset at
-     each end as a tick is in its row. Keep in sync with coreStyles.ts's
-     [data-selected-line]::after rule. */
-  .preview-drag-bar {
-    position: absolute;
-    display: flex;
-    justify-content: center;
-    padding-block: 0.22lh;
-    font-size: calc(var(--text-base) * var(--preview-scale));
-    pointer-events: none;
-  }
-  .preview-drag-bar::after {
-    content: "";
-    width: 3px;
-    border-radius: var(--radius);
-    background-color: var(--accent);
-    opacity: 0.45;
-  }
-  /* One shape morphing between rows, on the tint-or-pop tier, in step with the cursor's
-     follow scroll; the global reduced-motion rule collapses it to a jump. */
-  :is(.preview-cursor, .preview-hover, .preview-drag, .preview-drag-bar, .preview-plus)[data-glide] {
-    transition-property: top, left, width, height;
+  /* In step with the glass beside it; the global reduced-motion rule collapses it to a jump. */
+  .preview-plus[data-glide] {
+    transition-property: top, height;
     transition-duration: var(--dur-state);
     transition-timing-function: var(--ease-out);
   }
   /* Centred in the preview's left padding, one preview line square. */
   .preview-plus {
     position: absolute;
+    left: 0;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4570,7 +4542,7 @@
 
   /* The live drag readout. Pinned to the top-left of the scroll viewport via the
      rail, offset so it sits over the gutter→content seam near the line numbers it
-     counts. Amber-accented to tie it to the selection band the reviewer is
+     counts. Amber-accented to tie it to the held glass the reviewer is
      dragging. The `.metric` atom (global) gives it tabular digits so the range
      doesn't reflow as it grows. pointer-events:none keeps it out of the drag's
      pointer capture. On the chip-scale --shadow-chip — a readout this small is

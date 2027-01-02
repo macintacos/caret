@@ -33,21 +33,3 @@ export function sourcePlanLines(
     count: (a, b) => Math.abs(indexOf(a) - indexOf(b)) + 1,
   };
 }
-
-/** Calls `changed` whenever the rows `host` draws may have moved; returns the release. */
-export function watchSourceLines(host: HTMLElement, changed: () => void): () => void {
-  let frame = 0;
-  const schedule = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(changed);
-  };
-  const resize = new ResizeObserver(schedule);
-  resize.observe(host);
-  const rows = new MutationObserver(schedule);
-  if (host.shadowRoot) rows.observe(host.shadowRoot, { childList: true, subtree: true });
-  return () => {
-    cancelAnimationFrame(frame);
-    resize.disconnect();
-    rows.disconnect();
-  };
-}

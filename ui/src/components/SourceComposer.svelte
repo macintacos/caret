@@ -1,7 +1,6 @@
 <script lang="ts">
-  // Inline comment composer for the source-view surface, rendered in the per-line
-  // annotation row the parent projects into the library's slot (annotationSlot.ts)
-  // at the line or range chosen from the gutter. Submit creates a line-anchored
+  // Inline comment composer, which the parent places under the line or range chosen,
+  // in room held open between the plan's rows. Submit creates a line-anchored
   // annotation; Discard drops the draft, confirming first when it holds text; Keep
   // for later stashes it as a resumable scratch. The editing surface is
   // MarkdownEditor, the swappable CodeMirror boundary, which owns the
@@ -87,10 +86,10 @@
   // card can catch the second Escape (see the two-stage Escape below).
   let cardEl = $state<HTMLElement | null>(null);
 
-  // The composer opens in the annotation row BELOW its anchor line, so one started
-  // near the bottom of the plan can leave the action row off screen. The only
-  // reactive read is cardEl, which changes once at mount, so this is a one-shot:
-  // the view does not chase the box as it grows while the reviewer types.
+  // The composer opens BELOW its anchor line, so one started near the bottom of the
+  // plan can leave the action row off screen. The only reactive read is cardEl, which
+  // changes once at mount, so this is a one-shot: the view does not chase the box as
+  // it grows while the reviewer types.
   $effect(() => {
     if (cardEl == null) return;
     return revealCard(cardEl);
@@ -131,7 +130,7 @@
 
 <Card
   bind:ref={cardEl}
-  class="composer"
+  class={isEdit ? "composer" : "composer under-glass"}
   role="dialog"
   aria-label={isEdit ? "Edit comment" : "Add a comment"}
   tabindex={-1}
@@ -187,10 +186,9 @@
 </Card>
 
 <style>
-  /* Inline within the library's annotation row — a Card reshaped to caret's tight
-     inline padding, floating over the plan on the mid float (see
-     SourceAnnotationCard's .body). The compound [data-slot] selector (0,2,0) outranks
-     the copied Card's utilities. */
+  /* Inline between the plan's rows — a Card reshaped to caret's tight inline padding,
+     floating over the plan on the mid float (see SourceAnnotationCard's .body). The
+     compound [data-slot] selector (0,2,0) outranks the copied Card's utilities. */
   :global([data-slot="card"].composer) {
     display: block;
     max-width: min(46rem, 100%);
@@ -199,10 +197,28 @@
     border: 0;
     border-radius: var(--composer-radius);
     box-shadow: var(--float-surface-mid);
-    /* Opacity only: this opens inside the library-reserved annotation row, so a
-       transform that grew or shifted the box would change the row's measured
-       height mid-reveal and fight the preventScroll guard. */
+    /* Opacity only: the room held open for this box follows its measure, so one that
+       grew or shifted mid-reveal would fight the preventScroll guard. */
     animation: reveal var(--dur-state) var(--ease-out);
+  }
+  /* A new comment stands right under the glass over its lines (Glass.svelte's .joined), and
+     the two read as one object. Where it stands is DiffPlanView.svelte's .composer-place. */
+  :global([data-slot="card"].composer.under-glass) {
+    position: relative;
+    max-width: none;
+    margin-block-start: 0;
+    border-start-start-radius: 4px;
+    border-start-end-radius: 4px;
+    box-shadow: var(--glass-cast);
+  }
+  /* Over the shelf, which would hide the half of the edge that lies inside the box. */
+  :global([data-slot="card"].composer.under-glass)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--glass-edge);
+    pointer-events: none;
   }
   .label {
     margin: 0 0 0.4rem;

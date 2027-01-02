@@ -85,24 +85,12 @@
      bare --ink keeps the highlight a subtle, scheme-correct caret grey. */
   --diffs-bg-hover-override: var(--ink);
 
-  /* The amber selection — the one place caret amber reaches the diff surface.
-     The library mixes --diffs-selection-base over each selected line's own grey;
-     that base falls back to --diffs-modified-base (library-blue), and these two
-     overrides retarget the mix to caret's amber accent. --diffs-bg-selection-
-     override colors the selected line body (gutter buffer, content, annotation,
-     merge-conflict rows); --diffs-bg-selection-number-override colors the line-
-     number column to match. The accent token carries its own light/dark variant,
-     so a bare var() reads amber-on-caret-grey in both schemes. --diffs-modified
-     stays unoverridden, so change semantics keep the library blue. */
-  --diffs-bg-selection-override: var(--accent);
-  --diffs-bg-selection-number-override: var(--accent);
-
   /* The comment-span bracket rail color, one of the caret-owned --diffs-* vars
      beyond the bridge above. caret's bracket overlay (lib/diffview/bracket.ts)
      reads it to paint the rails; the action copies this resolved value onto the
      overlay since that layer is a sibling of the host, not a descendant. A
-     softened amber keeps the rail a span MARKER distinct from the solid amber
-     selection-drag band, brand-tied yet quieter; the accent token's light/dark
+     softened amber keeps the rail a span MARKER distinct from the amber glass
+     over held lines, brand-tied yet quieter; the accent token's light/dark
      variants carry it correctly in both schemes. */
   --diffs-decoration-bar-color: color-mix(in lab, var(--accent) 75%, transparent);
 }

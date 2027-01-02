@@ -77,6 +77,8 @@ export interface SlotIntoParams {
   host: HTMLElement | undefined;
   /** 1-based source line whose annotation row this node fills. */
   line: number;
+  /** Above what else fills the row. */
+  first?: boolean;
 }
 
 /**
@@ -105,7 +107,8 @@ export function slotInto(node: HTMLElement, params: SlotIntoParams) {
       // the reviewer must click again before typing. preventScroll matches the
       // composer's own autofocus, so restoring focus never jumps the view.
       const focused = node.contains(document.activeElement) ? document.activeElement : null;
-      p.host.appendChild(node);
+      if (p.first) p.host.prepend(node);
+      else p.host.appendChild(node);
       placedIn = p.host;
       if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     }

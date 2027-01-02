@@ -52,6 +52,7 @@ export const SURFACE_BEHAVIORS = {
   lineComments: ["source"], // drag readout, gutter drag, drag hint chip, hover re-fire
   textComments: ["source", "preview"], // a click or text selection on the plan opens the composer
   headingTracking: ["source", "preview"], // top-visible heading, ?heading= mirror, ToC, breadcrumbs, b and \
+  glass: ["source", "preview"], // the panes over the mouse's, the keyboard's and the held lines
   readingLine: ["source", "preview"], // a Duo's current line
   outlinePeek: ["source", "preview"], // the outline row's peek, copied from the live view
   detailFold: ["source", "preview"], // the working detail a marked plan folds, its control and f
