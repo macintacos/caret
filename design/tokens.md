@@ -113,6 +113,9 @@ All in `ui/src/styles/tokens.css`:
     strengths, `--unsent-floor` (the share of `--attention` in an unsent comment's well,
     16% dark and 8% light), and `--unsent-shade` (the unsent row's bed shade: in dark, a
     weaker shade with no lip; in light, `--bed-shade`);
+  - the glass over the plan's lines: `--glass-tint`, its lit edge `--glass-edge` and its
+    shadow `--glass-cast`, which the comment box and the iPhone Duo's selection bar take
+    too;
   - the floats (`--float-rim`, `--float-rim-ink`, `--float-low`, `--float-mid`,
     `--float-high`) and `--shadow-chip` for small hints;
   - the waiting screen's key's `--lit-glow`, its glow's strength at the peak of its

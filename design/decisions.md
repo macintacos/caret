@@ -17,6 +17,22 @@ Open items first, then the log, newest first.
   moved the dialogs and the settings panes off it, apart from the search field's glyph and
   key hint, which are non-text. The file preview's gutter line numbers still use it; that
   call is listed below under "Calls left to the user".
+- **Text under the glass:** the glass
+  ([`patterns.md` § Plan surface](patterns.md#plan-surface)) is clear over the current
+  line, and held, which tints it amber, over selected lines. It lies over the plan's text
+  and lowers its contrast. `theme.test.ts` holds body text at 4.5:1 under it. In some
+  third-party palettes, text on a tint falls below that:
+  - **A chip under held glass:** its text measures 4.21 in Catppuccin Frappé and in
+    Catppuccin Latte.
+  - **A search match on a chip under held glass:** 4.29 to 4.47 in Catppuccin Frappé,
+    Macchiato and Mocha, Dracula and Duskfox. Its text is already white there, and a
+    darker wash would hide the match.
+  - **A search match on a table header:** 4.09 to 4.43 under clear glass and 3.84 to 4.27
+    under held, in the same five palettes.
+  - **A table header's labels:** 3.39 to 4.34 under clear glass and 3.14 to 3.96 under
+    held, in seven palettes. Without glass only Catppuccin Frappé falls short, at 4.06.
+  - **Secondary text and links** fall short too, in several palettes. No test measures
+    them under the glass, or the colours of highlighted code under it.
 - **The carrot fact covers the heading at 200% zoom in a short window:** the fact is fixed
   above the status bar, so it doesn't move with the pane. In an 880×580 window at 200%
   zoom, 440×290 CSS pixels, it sits over the waiting screen's heading and paragraph, which
@@ -133,12 +149,32 @@ Open items first, then the log, newest first.
   paints the waiting plan as an inverse `warning` fill with a 🥕 emoji. Either align it
   with the 2026-11-05 OpenCode decision or record why the two hosts differ.
 
+## 2027-01-01: glass marks the plan's lines on every device
+
+The user liked the glass on an iPhone Duo and asked for it everywhere. They also asked
+that it grow to cover several selected lines, with a comment box laid out and styled to go
+with it. What it looks like is in
+[`patterns.md` § Plan surface](patterns.md#plan-surface).
+
+- **"Everywhere" is the plan's current line and its selection.** Menus and lists keep
+  their own raised rows.
+- **It replaces the bands:** the grey ones for the mouse's and the keyboard's line, and
+  the selection's amber one with its ticks.
+- **The last input leads.** The mouse's line and the keyboard's each had a band, so two
+  lines could look current at once. Now one pane goes to whichever moved last, and a small
+  ink bar at the left still shows the keyboard's line.
+- **Bold, italic and code chips keep their tint in a selection,** because the glass lies
+  over them. The amber band used to replace it.
+- **It costs search matches some of their contrast.** So that their text holds 4.5:1 under
+  clear glass, the wash behind a match is darker in Catppuccin Frappé, Catppuccin
+  Macchiato, Dracula and Duskfox.
+
 ## 2027-01-01: a pane of glass marks an iPhone Duo's current line
 
 The line first took the line cursor's look: a grey band from edge to edge with an ink bar
 at its left. The user asked for a mark that sits above the text instead, like a thin piece
 of glass laid on the page to guide the reader. What it looks like is in
-[`patterns.md` § On an iPhone Duo](patterns.md#on-an-iphone-duo).
+[`patterns.md` § Plan surface](patterns.md#plan-surface).
 
 - **The line being read stays sharp.** Only the pane's rim blurs, because blurred glass
   over the line would hide the text it marks.

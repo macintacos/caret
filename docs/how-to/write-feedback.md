@@ -12,6 +12,16 @@ either view of the plan:
 - With the keyboard, press `V` to select whole lines, then `c` to comment on the lines
     the cursor or selection covers.
 
+A thin pane of glass shows which line you are on. It follows the mouse or the keyboard,
+whichever you used last. A small bar at the plan's left edge marks the cursor, which is
+the keyboard's line, even while the glass is on the mouse's.
+
+When you select several lines, or start a comment on one, the glass turns amber and covers
+them. It stays over them while you write, with the comment box right under it.
+
+After you move the cursor with a key, the **+** of the line under the mouse hides until
+you move the mouse.
+
 On an iPhone Duo, one line of the plan is always marked as the current line, with a **+**
 beside it. To change which line is current, swipe the plan or tap another line. Then:
 
@@ -21,8 +31,9 @@ beside it. To change which line is current, swipe the plan or tap another line. 
 - To select lines without holding, tap **Select lines** in the `…` menu. The selection
     starts at the current line.
 
-While lines are selected, **Comment** and **Cancel** show over the plan, and the current
-line is the selection's moving end:
+The glass stretches over the lines you select, and a bar at the foot of the plan shows how
+many there are, with **Cancel** and **Comment**. The current line is the selection's
+moving end:
 
 - To make the selection longer or shorter, swipe, or tap the line it should end on. That
     line can be inside the selection.
@@ -48,13 +59,13 @@ caps show beside the controls of the comment the keyboard moved to, when
 **Shortcut hints** in **Settings → Appearance** is on. A mouse click hides them until the
 next key.
 
-In the [preview](../reference/glossary.md#preview), hovering anywhere out to the plan's
-right edge shades the wrapped line under the pointer and shows a **+** beside it. Clicking
-the line or its **+** comments on every source line with text on it. `V` shades its
-selection the same way, with the **+** on the cursor's line.
+In the [preview](../reference/glossary.md#preview), the glass marks one wrapped line.
+Hovering works anywhere out to the plan's right edge, and shows a **+** beside the line.
+Clicking the line or its **+** comments on every source line with text on it. While `V`
+selects lines, the **+** is on the cursor's line.
 
-The lines stay shaded while you write. Clicking and dragging pick lines, not text, so hold
-`shift` to select text instead. Selecting text opens no comment.
+Clicking and dragging pick lines, not text, so hold `shift` to select text instead.
+Selecting text opens no comment.
 
 In the preview, comments and unsent drafts show right under the last wrapped line they
 cover, and hovering or focusing one highlights the text it covers. If you switch between
