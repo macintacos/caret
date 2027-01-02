@@ -89,6 +89,9 @@ const ALPHA: Record<Scheme, { wash: string; mark: string; match: string; chip: s
   light: { wash: "1f", mark: "24", match: "5c", chip: "1c" },
 };
 
+/** The `--ink` in the clear glass over the plan's lines: `--glass-tint` in styles/tokens.css. */
+export const GLASS_TINT: Record<Scheme, number> = { dark: 0.11, light: 0.05 };
+
 const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
 function luminance(hex: string): number {
@@ -134,43 +137,46 @@ export function paletteTokens(input: PaletteInput): Record<ColorToken, string> {
     link: input.chipLinkHue ?? input.accentBright,
     ref: input.chipRefHue ?? input.ok,
   };
-  // The source view sets a match on either paper or a code or table card's floor, under up
-  // to 9% `--ink` of the cursor's or the pointer's band and any chip, or on a table header's
-  // pad, lit toward its top. The card floor, `--body` and `--pad-top` follow derived.css,
-  // mixed here in sRGB rather than lab.
+  // One pane of glass at most lies over a match and its text alike: the clear one, or the one
+  // over lines held for a comment.
+  const bare = (color: string) => color;
+  const clear = (color: string) => over(input.ink, GLASS_TINT[input.scheme], color);
+  const held = (color: string) => over(washHue, Number.parseInt(alpha.wash, 16) / 255, color);
+  const worstContrast = (text: string, ground: string, panes = [bare, clear, held]) =>
+    Math.min(...panes.map((pane) => contrast(pane(text), pane(ground))));
+  // The source view sets a match on either paper or a code or table card's floor, under any
+  // chip, or on a table header's pad, lit toward its top. The card floor, `--body` and
+  // `--pad-top` follow derived.css, mixed here in sRGB rather than lab.
   const dark = input.scheme === "dark";
   const body = dark ? over(input.ink, 0.07, input.raised) : over(input.ink, 0.05, input.sunk);
   const cardFloor = dark ? over("#000000", 0.25, input.sunk) : over(input.ink, 0.03, input.sunk);
   const headPad = dark ? over(input.ink, 0.07, body) : over(input.raised, 0.6, body);
-  const matchGrounds = [input.paper, input.sunk, cardFloor]
-    .flatMap((floor) => [floor, over(input.ink, 0.09, floor)])
-    .flatMap((ground) => [
-      ground,
-      ...Object.values(chipHues).map((hue) =>
-        over(hue, Number.parseInt(alpha.chip, 16) / 255, ground),
-      ),
-    ])
-    .concat(body, headPad)
-    .map((ground) => over(markHue, Number.parseInt(alpha.match, 16) / 255, ground));
-  // The preview lays its bands over the current match and its text alike: a held
-  // selection's wash, then up to 9% `--ink` of the cursor's or the pointer's band.
-  const underBands = (color: string) =>
-    [color, over(washHue, Number.parseInt(alpha.wash, 16) / 255, color)].flatMap((c) => [
-      c,
-      over(input.ink, 0.09, c),
-    ]);
-  const onActive = (text: string, mark: string) => {
-    const marks = underBands(mark);
-    return Math.min(...underBands(text).map((t, i) => contrast(t, marks[i] ?? mark)));
+  const rows = [input.paper, input.sunk, cardFloor].flatMap((ground) => [
+    ground,
+    ...Object.values(chipHues).map((hue) =>
+      over(hue, Number.parseInt(alpha.chip, 16) / 255, ground),
+    ),
+  ]);
+  const holdsOnMatch = (text: string, hue: string, panes?: (typeof bare)[]) => {
+    const match = (ground: string) => over(hue, Number.parseInt(alpha.match, 16) / 255, ground);
+    return (
+      rows.every((ground) => worstContrast(text, match(ground), panes) >= 4.5) &&
+      [body, headPad].every((ground) => contrast(text, match(ground)) >= 4.5)
+    );
   };
+  // Where not even white text holds under the clear pane, the wash darkens. The held pane, over
+  // a chip, would take it too close to its line in some palettes.
+  const extreme = dark ? "#ffffff" : "#000000";
+  const matchHue = legibleInk(markHue, extreme, (hue) => holdsOnMatch(extreme, hue, [bare, clear]));
   const activeInk = [input.ink, input.paper, input.raised, input.sunk].reduce((a, b) =>
-    onActive(b, markHue) > onActive(a, markHue) ? b : a,
+    worstContrast(b, markHue) > worstContrast(a, markHue) ? b : a,
   );
-  // Where not even white or black text holds under the bands, the mark steps away from it.
+  // Where not even white or black text holds under the glass, the mark steps away from it.
   const activeMark = legibleInk(
     markHue,
     activeInk,
-    (mark) => onActive(luminance(activeInk) > luminance(mark) ? "#ffffff" : "#000000", mark) >= 4.5,
+    (mark) =>
+      worstContrast(luminance(activeInk) > luminance(mark) ? "#ffffff" : "#000000", mark) >= 4.5,
   );
   return {
     "--paper": input.paper,
@@ -187,16 +193,14 @@ export function paletteTokens(input: PaletteInput): Record<ColorToken, string> {
     "--accent-ink": input.accentInk,
     "--mark": `${markHue}${alpha.mark}`,
     // The `/` search: every match a wash a step over `--mark`, and the current one the
-    // mark itself, opaque, so it leads whatever band it lands on.
-    "--mark-match": `${markHue}${alpha.match}`,
-    "--mark-match-ink": legibleInk(input.ink, input.paper, (text) =>
-      matchGrounds.every((ground) => contrast(text, ground) >= 4.5),
-    ),
+    // mark itself, opaque, so it leads under either pane of glass.
+    "--mark-match": `${matchHue}${alpha.match}`,
+    "--mark-match-ink": legibleInk(input.ink, input.paper, (text) => holdsOnMatch(text, matchHue)),
     "--mark-active": activeMark,
     "--mark-active-ink": legibleInk(
       activeInk,
       activeMark,
-      (text) => onActive(text, activeMark) >= 4.5,
+      (text) => worstContrast(text, activeMark) >= 4.5,
     ),
     "--mark-orphan": `${input.neutral}29`,
     // Of the five below only two carry hue — `accentBright` for a link and `ok` for
