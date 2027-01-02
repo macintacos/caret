@@ -160,6 +160,17 @@ const queryField = (page: Page) =>
  * is told about it through the field's aria-activedescendant, asserted below. */
 const walkedTo = (page: Page) => results(page).and(page.locator("[data-selected]"));
 
+/** Presses `b` and waits until the menu holds the focus: a key sent sooner misses it. */
+async function openMenuByKey(page: Page): Promise<void> {
+  await page.keyboard.press("b");
+  await expect(page.locator(`${MENU}:focus-within`)).toBeVisible();
+}
+
+async function pressFilterKeys(page: Page): Promise<void> {
+  await openMenuByKey(page);
+  await page.keyboard.press("/");
+}
+
 /** Seed `plan`, load it, and open the bar's flat filter — the arrange nearly every
  * filter spec opens with. Waits past the safe-mode grace so `/` reaches the bar
  * rather than being swallowed by the window-level guard. */
@@ -169,8 +180,7 @@ async function openFilterOn(page: Page, daemon: Daemon, plan: string): Promise<v
   await expect(page.locator(`${CRUMB}.current`)).toBeVisible();
   await waitPastSafeModeGrace(page);
 
-  await page.keyboard.press("b");
-  await page.keyboard.press("/");
+  await pressFilterKeys(page);
   await expect(queryField(page)).toBeFocused();
 }
 
@@ -216,7 +226,7 @@ async function openCrumbMenu(page: Page, index: number, items: string[]): Promis
 /** Open the reading crumb's menu via `b`, then step out one level with `h` — the
  * arrange two of the walk specs below share before diverging. */
 async function openThenStepOut(page: Page, atCrumb: string[], outOne: string[]): Promise<Locator> {
-  await page.keyboard.press("b");
+  await openMenuByKey(page);
   const menu = page.locator(MENU);
   await expect(menu.getByRole("menuitem")).toHaveText(atCrumb);
   await page.keyboard.press("h");
@@ -760,7 +770,7 @@ test("holding h walks out to the top of the trail and settles there", async ({ d
   const parked = await parkedScrollTop(page);
   const menu = page.locator(MENU);
 
-  await page.keyboard.press("b");
+  await openMenuByKey(page);
   await expect(menu.getByRole("menuitem")).toHaveText(["Echo"]);
 
   await page.keyboard.down("h");
@@ -949,7 +959,7 @@ test("b then / then a query then Enter jumps across the hierarchy", async ({ dae
   await arriveAt(page, daemon, NESTED_PLAN, "Charlie");
   await expect(page.locator(CRUMB)).toHaveText(["Alpha", "Bravo", "Charlie"]);
 
-  await page.keyboard.press("b");
+  await openMenuByKey(page);
   const menu = page.locator(MENU);
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem")).toHaveText(["Charlie"]);
@@ -1067,8 +1077,7 @@ test("Escape restores the hierarchical menu without leaving the bar", async ({ d
   await expect(page.locator(CRUMB)).toHaveText(["Alpha", "Bravo", "Charlie"]);
 
   const menu = page.locator(MENU);
-  await page.keyboard.press("b");
-  await page.keyboard.press("/");
+  await pressFilterKeys(page);
   await expect(queryField(page)).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -1157,8 +1166,7 @@ test("a click outside dismisses the filter and leaves the plan where it was", as
   await arriveAt(page, daemon, NESTED_PLAN, "Charlie");
   const parked = await parkedScrollTop(page);
 
-  await page.keyboard.press("b");
-  await page.keyboard.press("/");
+  await pressFilterKeys(page);
   await expect(queryField(page)).toBeFocused();
 
   // Below the panel's own box rather than on a named element: the panel hangs off a
@@ -1251,8 +1259,7 @@ test("a risen or latched result's parent heading holds AA against the row", asyn
 }) => {
   await page.addInitScript(() => localStorage.setItem("caret.theme.dark", "github-dark"));
   await arriveAt(page, daemon, NESTED_PLAN, "Charlie");
-  await page.keyboard.press("b");
-  await page.keyboard.press("/");
+  await pressFilterKeys(page);
   await expect(queryField(page)).toBeFocused();
   await page.keyboard.type("r");
   await expect(results(page)).toHaveText(["Bravo Alpha", "Charlie Bravo", "Foxtrot Alpha"]);
