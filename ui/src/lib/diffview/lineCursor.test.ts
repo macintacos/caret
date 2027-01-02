@@ -126,9 +126,9 @@ test("a single-line document clamps every motion to line 1", () => {
   expect(resolve("halfDown", one)).toBe(1);
 });
 
-// tagCursorRow marks the shadow row for the cursor line so the override sheet
-// paints its band; a hand-built DOM stands in for the library's shadow root
-// (the live behavior is covered by e2e).
+// tagCursorRow marks the shadow row for the cursor line so sourceMarks.ts finds
+// where to lay the glass and the bar; a hand-built DOM stands in for the library's
+// shadow root (the live behavior is covered by e2e).
 function rows(...lines: number[]): HTMLElement {
   const host = document.createElement("div");
   for (const n of lines) {

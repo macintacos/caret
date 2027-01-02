@@ -67,23 +67,20 @@
   --diffs-deletion-color-override: var(--danger);
 
   /* Layered surface. The library derives buffer/context/context-gutter/
-     separator and the per-line hover from light-dark() greys mixed off
-     --diffs-bg toward --diffs-mixer (light-dark(#000,#fff)). Binding each
-     override to caret's paper/ink ramp ties the whole structural surface to
-     caret's grey system — and the -45° hatch buffer fill paints
-     var(--diffs-bg-buffer), so it inherits the caret color for free. caret's
-     --ink flips like --diffs-mixer (dark on light paper, light on dark), so a
-     single color-mix(in lab, --paper-sunk, --ink <pct>) carries correct depth
-     in BOTH schemes without a nested @media — the operands do the flipping.
+     separator from light-dark() greys mixed off --diffs-bg toward
+     --diffs-mixer (light-dark(#000,#fff)). Binding each override to caret's
+     paper/ink ramp ties the whole structural surface to caret's grey system —
+     and the -45° hatch buffer fill paints var(--diffs-bg-buffer), so it
+     inherits the caret color for free. caret's --ink flips like --diffs-mixer
+     (dark on light paper, light on dark), so a single
+     color-mix(in lab, --paper-sunk, --ink <pct>) carries correct depth in BOTH
+     schemes without a nested @media — the operands do the flipping.
      Percentages follow the library's surface ordering: buffer deepest, then
      separator and context-gutter, context faintest. */
   --diffs-bg-buffer-override: color-mix(in lab, var(--paper-sunk), var(--ink) 8%);
   --diffs-bg-context-override: color-mix(in lab, var(--paper-sunk), var(--ink) 2%);
   --diffs-bg-context-gutter-override: color-mix(in lab, var(--paper-sunk), var(--ink) 5%);
   --diffs-bg-separator-override: color-mix(in lab, var(--paper-sunk), var(--ink) 6%);
-  /* The per-line hover blends 97%/91% toward this operand (light/dark), so a
-     bare --ink keeps the highlight a subtle, scheme-correct caret grey. */
-  --diffs-bg-hover-override: var(--ink);
 
   /* The comment-span bracket rail color, one of the caret-owned --diffs-* vars
      beyond the bridge above. caret's bracket overlay (lib/diffview/bracket.ts)

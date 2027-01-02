@@ -22,9 +22,8 @@ import type { SourceDiffViewOptions, SourceViewOptions } from "$lib/diffview/typ
  * combination with hunkSeparators:'line-info' cannot arise. */
 export interface SourceViewGutter {
   enableGutterUtility: true;
-  // Light the hovered line and its number together, not just the gutter edge, so the
-  // whole row reads as the comment target. The library sets `data-hovered` on both;
-  // caret's `--diffs-bg-hover-override` (app.css) resolves it into a subtle grey lift.
+  // The library marks the hovered line `data-hovered`, where sourceMarks.ts finds it to lay
+  // the glass over.
   lineHoverHighlight: "both";
   // Lets the reviewer drag (or shift-click) the line-number column to select a
   // span; the gutter `+` then reports that range, so a comment can cover several

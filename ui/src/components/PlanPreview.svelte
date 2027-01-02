@@ -548,9 +548,9 @@
     view-timeline: --table block;
   }
   /* The header row stays at the top of the plan's view while its table's rows pass under
-     it, above their bands. Not position: sticky, which would pin it inside the table, its
-     nearest scroll container: the table crossing the view's top edge slides it down as far
-     as the view scrolls, until --pin-travel (the script's measure) sets it on the last row. */
+     it. Not position: sticky, which would pin it inside the table, its nearest scroll
+     container: the table crossing the view's top edge slides it down as far as the view
+     scrolls, until --pin-travel (the script's measure) sets it on the last row. */
   .plan-preview :global(thead > tr) {
     position: relative;
     z-index: 1;
@@ -560,9 +560,9 @@
     animation-timeline: --table;
     animation-range: exit-crossing 0px exit-crossing var(--pin-travel, 0px);
   }
-  /* Filled with the bezel from its first pixel pinned; clear at rest, so a band over the
-     header's own row shows through. The fill reaches a pixel above the row, over the sliver
-     a fractional view top leaves when the row's layer snaps to the pixel grid. */
+  /* Filled with the bezel from its first pixel pinned; clear at rest, so the pad's lit band
+     shows. The fill reaches a pixel above the row, over the sliver a fractional view top
+     leaves when the row's layer snaps to the pixel grid. */
   .plan-preview :global(th) {
     animation-name: pin-fill;
     animation-fill-mode: both;

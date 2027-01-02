@@ -1,16 +1,16 @@
-// The selection band on a carded row (EXC-865). @pierre/diffs owns [data-selected-line]
-// — the amber drag-select band, and the composer's own highlight — and applies it in
-// InteractionManager.renderSelection, which walks [data-content]'s DIRECT children and
+// The selection's marks on a carded row (EXC-865). @pierre/diffs owns [data-selected-line]
+// — the rows a drag or the open composer holds, which sourceMarks.ts reads — and applies
+// it in InteractionManager.renderSelection, which walks [data-content]'s DIRECT children and
 // `continue`s past anything carrying no line index. A card carries none, so the library
-// skips it whole and every row inside it goes unbanded: a gutter drag entirely within a
+// skips it whole and every row inside it goes unmarked: a gutter drag entirely within a
 // fenced block marks nothing at all, and one that runs from prose into it
 // stops dead at the card while the range readout keeps counting. The card is what causes
 // the defect, not what is inside it.
 //
 // This pass re-applies the library's own marks inside each card, from the range caret
 // already holds. It deliberately mirrors renderSelection's algorithm rather than
-// inventing one: the same first/last/single vocabulary the sheet's rounding rules read,
-// and the same hand-off of the trailing marker to an open comment's annotation row.
+// inventing one: the same first/last/single vocabulary, and the same hand-off of the
+// trailing marker to an open comment's annotation row.
 //
 // Two properties it must have, both load-bearing:
 //
@@ -19,7 +19,7 @@
 //     race the library's rAF-queued render.
 //   - It stands down on a card whose gutter mirror has a different child count. That
 //     divergence is the state renderSelection throws on, and painting into it would
-//     leave the two columns disagreeing about which rows are banded.
+//     leave the two columns disagreeing about which rows are marked.
 //
 // This pass is replayed from SourceView's repaint pass too, the same
 // non-reactive-mirror shape tagCursorRow and paintSearchHighlights already use.
@@ -30,7 +30,7 @@ import { TABLE_CARD_ATTR, TABLE_GUTTER_CARD_ATTR } from "$lib/diffview/tables.ts
 /** The card kinds that hide rows from renderSelection, each as its content/gutter
  * attribute pair. Two kinds and not one: a card is a card to this pass whatever made
  * it, and the pairs are what tie a content card to its own mirror — matching them by
- * key across kinds would band a table's rows from a code block's range. */
+ * key across kinds would mark a table's rows from a code block's range. */
 const CARD_KINDS: [content: string, gutter: string][] = [
   [CARD_ATTR, GUTTER_CARD_ATTR],
   [TABLE_CARD_ATTR, TABLE_GUTTER_CARD_ATTR],
@@ -58,7 +58,7 @@ function mark(el: Element | undefined, value: string | null): void {
 }
 
 /** The marker a card child should carry in each column — `null` for none. The two
- * differ only where an open comment follows a banded row; see `markers`. */
+ * differ only where an open comment follows a marked row; see `markers`. */
 type Marker = [content: string | null, gutter: string | null];
 
 /**
@@ -106,7 +106,7 @@ function markers(children: Element[], range: SelectedLines | null): Marker[] {
 
 /**
  * Re-applies the library's selection marks to the rows every card hides from it, for
- * the range caret currently holds (`null` clears the cards' share of the band).
+ * the range caret currently holds (`null` clears the cards' share of the marks).
  *
  * `root` is the source view's shadow root. Rows outside a card are the library's own
  * and are left untouched — this pass adds the half renderSelection cannot reach, and

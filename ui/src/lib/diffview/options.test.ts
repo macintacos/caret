@@ -80,9 +80,8 @@ describe("toFileOptions", () => {
       renderAnnotation,
     });
     expect(result.enableGutterUtility).toBe(true);
-    // The hover highlight rides through the gutter bag so the library lights the
-    // hovered line (its --diffs-bg-hover-override lift) — without it the whole-line
-    // comment target reads only at the gutter edge.
+    // The library marks the hovered line only with this on, and the glass is laid over
+    // the line it marks.
     expect(result.lineHoverHighlight).toBe("both");
     expect(result.enableLineSelection).toBe(true);
     expect(result.onGutterUtilityClick).toBe(onGutterUtilityClick);

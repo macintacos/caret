@@ -37,8 +37,8 @@ export const CARD_ATTR = "data-code-card";
  * and keep their library styling (descendant-selector based) — and it lands at the same child
  * index as its content card, so the library's walk skips both (a card has no line index) and
  * stays balanced. That the walk skips them is also why a carded block's own code lines get no
- * selection band from the library; cardSelection.ts re-applies it inside both card kinds
- * (EXC-865), so they highlight while dragging like any other row. */
+ * selection marks from the library; cardSelection.ts re-applies it inside both card kinds
+ * (EXC-865), so a drag holds them like any other row. */
 export const GUTTER_CARD_ATTR = "data-code-card-gutter";
 
 /** Marks a card whose block the reviewer has soft-wrapped — caret's per-block, transient
