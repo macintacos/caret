@@ -94,11 +94,12 @@
 
 /* The comment-span bracket overlay: a host-side layer of rounded rails marking each
    comment's covered lines, reproducing @pierre/diffs's [data-decoration-bar-stack]
-   SHAPE (a 6px rail with ~5px rounded start/end caps) host-side because the library
-   never emits its decoration-bar attributes at runtime. The layer sits over the
-   .diff-plan scroll content and is click-through; each rail is absolutely positioned
-   by bracket.ts to its line range. A single tier only — depth-tiering nested
-   overlapping comments is a deliberate follow-up (EXC-608). */
+   SHAPE (a rail with rounded start/end caps, narrowed to stand in the 4px between the
+   plan's edge and the glass) host-side because the library never emits its
+   decoration-bar attributes at runtime. The layer sits over the .diff-plan scroll
+   content and is click-through; each rail is absolutely positioned by bracket.ts to its
+   line range. A single tier only — depth-tiering nested overlapping comments is a
+   deliberate follow-up (EXC-608). */
 [data-comment-bracket-layer] {
   position: absolute;
   inset: 0;
@@ -107,8 +108,8 @@
 }
 [data-comment-bracket] {
   position: absolute;
-  left: 2px;
-  width: 6px;
-  border-radius: 5px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
   background-color: var(--diffs-decoration-bar-color, transparent);
 }

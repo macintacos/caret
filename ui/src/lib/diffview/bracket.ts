@@ -6,7 +6,7 @@
 // CodeView, not the FileDiff caret consumes), and the public LineAnnotation type
 // carries no range. So the bracket is produced host-side: a caret-owned overlay
 // of absolutely-positioned rails, aligned to the shadow-DOM `[data-line]` rows
-// the view paints, reproducing the library's bar SHAPE (a ~6px rail with rounded
+// the view paints, reproducing the library's bar SHAPE (a rail with rounded
 // start/end caps). A comment anchors its card to `endLine`; the bracket is the
 // only cue that `startLine`..`endLine-1` belong to the same comment.
 //

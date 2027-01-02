@@ -487,6 +487,16 @@ test("a comment being edited lies over the glass held across it, in source", asy
   await expectUntinted(page, savedCard(page).locator(".composer"));
 });
 
+test("a saved comment's rail stands clear of the pane and the bar", async ({ daemon, page }) => {
+  await openIn("source", daemon, page);
+  await saveComment(page, "source");
+  const line = await stepTo(page, "source", item("source", "two"));
+  const pane = await expectOver(page.locator(CLEAR_GLASS), line);
+  const rail = await edges(page.locator("[data-comment-bracket]"));
+  expect(rail.left).toBeGreaterThanOrEqual((await planBox(page)).left);
+  expect(rail.right).toBeLessThanOrEqual(pane.left);
+});
+
 const WIDE_ROW = "| row | one";
 
 test("over a wide table's row the pane runs to the plan's edge, and the comment box keeps to the column", async ({

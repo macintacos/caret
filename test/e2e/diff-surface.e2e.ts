@@ -2174,12 +2174,12 @@ test("a multi-line comment paints a gutter bracket spanning its whole range", as
   const endLine = 17;
   await createRangeAnnotation(page, startLine, endLine, "This whole block needs a rewrite.");
 
-  // The rail is drawn and its 6px-ish width matches the decoration-bar rail shape.
+  // The rail is drawn and its 3px width matches the decoration-bar rail shape.
   await expect.poll(async () => bracketRailRect(page)).not.toBeNull();
   const rail = await bracketRailRect(page);
   expect(rail).not.toBeNull();
-  expect(rail!.width).toBeGreaterThan(3);
-  expect(rail!.width).toBeLessThan(12);
+  expect(rail!.width).toBeGreaterThan(2);
+  expect(rail!.width).toBeLessThanOrEqual(4);
 
   // Its top aligns to the start row's top and its bottom to the end row's bottom
   // (within a few px of measurement slack) — so it covers the full 13-line span,
