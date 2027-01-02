@@ -104,7 +104,7 @@ function cardBoxes(page: Page) {
   });
 }
 
-/** The pointer off the plan and no row banded, so a screenshot shows the frame at rest. */
+/** The pointer off the plan and no row marked, so a screenshot shows the frame at rest. */
 async function restPointer(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
   await expect(page.locator(".diffview [data-hovered]")).toHaveCount(0);
@@ -228,13 +228,10 @@ test("a wide block's bezel and pane edges stay put while its code scrolls", asyn
   }
 });
 
-test("a line's gutter cell spans its row and no more, so a band is one height across both", async ({
-  page,
-  daemon,
-}) => {
+test("a line's gutter cell spans its row and no more", async ({ page, daemon }) => {
   // The bezel above a block's first line and below its last, and a wide block's scrollbar
-  // lane, sit in those lines' row tracks. The gutter cells there clear them, or a hover,
-  // cursor or selection band runs past its row into the frame on the gutter side.
+  // lane, sit in those lines' row tracks. The gutter cells there clear them, or the frame
+  // beside a row would take the mouse for that row's line.
   await openBezelPlan(page, daemon);
   const spans = await page.evaluate(() => {
     const sh = (document.querySelector(".diffview") as HTMLElement).shadowRoot as ShadowRoot;

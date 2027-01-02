@@ -390,7 +390,7 @@ Verdicts recorded against them, so a later red gate knows what was already looke
 | `preview-comments.e2e.ts` "flipping surfaces keeps every anchor" | A REAL bug in the app: opening a review with an unsent draft saved an empty comment list over its comments. The test read that empty list as its expected value, so it passed only when its last read beat the save that put the comments back. With that read 1.5s late it reds 6/6. The app no longer saves a review it has not loaded, which "a reload keeps the comments saved beside an unsent draft" guards; this test now expects the comments it seeded. Fixed. |
 | `file-drawer.e2e.ts` "a drag over a commented preview reuses its range" | Replaces a timed test that held the app's longest script under 50ms. Healthy drags ran 50–82ms on a loaded CI runner and a fresh Range per line read 59–124ms, so no budget split them, and on a fast idle host neither ran long. It now counts ranges created per line measured: 0.08 reused and 1.08 fresh, the same at full speed and at 10x. Fixed. |
 | `layout-motion.e2e.ts` "the outline column folds on --dur-state and stands on --dur-pane" | Too EARLY, and the app is right. A 160ms timer removes the folded column, and a busy host can fire it before the plan's slide has drawn a frame. The test's second press, which brings the column back over 240ms, then found the plan's floor (`.pane-floor`) still in its old place. The floor had no distance to slide, so the test logged a 160ms slide, the fold's duration, instead of 240ms. Starting the fold's slide 250ms late reds it 6/6. The test now waits for that slide to end before it presses again, green 6/6 under the same delay. Fixed. |
-| `preview-stops-visual.e2e.ts` "k from the bottom retraces the j walk", on the preview | Too EARLY, and the app is right. The cursor's band (`PREVIEW_BAND`) names its new line at once, but glides there from the old place. On a busy host, even the `0.01ms` glide of reduced motion can stay at its start for two frames. The test took two equal frames as rest, so it recorded line 13 at line 11's place. A 60ms delay on the glide reds both preview widths, 8/8. The test now reads the band only once its `getAnimations()` is empty, green 8/8 under the same delay. That check is safe here because no listener waits on the glide's end. Fixed. |
+| `preview-stops-visual.e2e.ts` "k from the bottom retraces the j walk", on the preview | Too EARLY, and the app is right. The cursor's bar (`INK_BAR`) names its new line at once, but glides there from the old place. On a busy host, even the `0.01ms` glide of reduced motion can stay at its start for two frames. The test took two equal frames as rest, so it recorded line 13 at line 11's place. A 60ms delay on the glide reds both preview widths, 8/8. The test now reads the bar only once its `getAnimations()` is empty, green 8/8 under the same delay. That check is safe here because no listener waits on the glide's end. Fixed. |
 | `lineCenterY` callers | No miss in two full oversubscribed suites; the rows are already there the instant `.diff-plan` turns visible. Polled anyway, because that guard is the caller's rather than the helper's. |
 | `ref-hint.e2e.ts` "the dev fake plan badges both kinds" | Survives 20x, reds under oversubscription at 40s+. Budget starvation. Standing. |
 
@@ -548,9 +548,9 @@ so the honest move is to note it, leave the class selector, and file it.
   document.
 
 Shared locators live in `test/e2e/support/chrome.ts` (the chrome around the plan),
-`test/e2e/support/source-view.ts` (the plan surface itself) and
-`test/e2e/support/cursor.ts` (the keyboard cursor and the selection it extends) — one
-idiom, one home.
+`test/e2e/support/source-view.ts` (the plan surface itself), `test/e2e/support/cursor.ts`
+(the keyboard cursor and the selection it extends) and `test/e2e/support/glass.ts` (the
+glass over the plan's lines and the comment box that joins it) — one idiom, one home.
 
 ## Absence and invisibility
 

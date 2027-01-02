@@ -357,12 +357,12 @@ test("a decorated row still opens a comment composer, from the gutter and from t
   await expect(page.getByRole("dialog", { name: "Add a comment" })).toBeVisible();
 });
 
-test("a drag range crosses the decorated rows and bands each one", async ({ daemon, page }) => {
+test("a drag range crosses the decorated rows and selects each one", async ({ daemon, page }) => {
   await openShowcase(page, daemon);
   // A CONTIGUOUS run of checkbox rows, found by walking forward from the first one rather
   // than by taking the first four in the document: the fixture carries task lists in two
   // sections, and `slice(0, 4)` would silently span a paragraph break between them and
-  // then assert a banding that never had to hold.
+  // then assert a selection that never had to hold.
   const lines = await page.evaluate(() => {
     const sh = (document.querySelector(".diffview") as HTMLElement)?.shadowRoot;
     const rows = [...(sh?.querySelectorAll("[data-content] [data-line]") ?? [])];
@@ -385,13 +385,13 @@ test("a drag range crosses the decorated rows and bands each one", async ({ daem
   await page.mouse.move(gutterX, await lineCenterY(page, lines.at(-1) as number), { steps: 12 });
   await page.mouse.up();
 
-  const banded = await page.evaluate(() => {
+  const selected = await page.evaluate(() => {
     const sh = (document.querySelector(".diffview") as HTMLElement)?.shadowRoot;
     return [...(sh?.querySelectorAll("[data-content] [data-line][data-selected-line]") ?? [])].map(
       (r) => Number(r.getAttribute("data-line")),
     );
   });
-  expect(banded).toEqual(lines);
+  expect(selected).toEqual(lines);
 });
 
 test("the search anchor and the line cursor still land on decorated rows", async ({

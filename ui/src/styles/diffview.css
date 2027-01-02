@@ -67,53 +67,39 @@
   --diffs-deletion-color-override: var(--danger);
 
   /* Layered surface. The library derives buffer/context/context-gutter/
-     separator and the per-line hover from light-dark() greys mixed off
-     --diffs-bg toward --diffs-mixer (light-dark(#000,#fff)). Binding each
-     override to caret's paper/ink ramp ties the whole structural surface to
-     caret's grey system — and the -45° hatch buffer fill paints
-     var(--diffs-bg-buffer), so it inherits the caret color for free. caret's
-     --ink flips like --diffs-mixer (dark on light paper, light on dark), so a
-     single color-mix(in lab, --paper-sunk, --ink <pct>) carries correct depth
-     in BOTH schemes without a nested @media — the operands do the flipping.
+     separator from light-dark() greys mixed off --diffs-bg toward
+     --diffs-mixer (light-dark(#000,#fff)). Binding each override to caret's
+     paper/ink ramp ties the whole structural surface to caret's grey system —
+     and the -45° hatch buffer fill paints var(--diffs-bg-buffer), so it
+     inherits the caret color for free. caret's --ink flips like --diffs-mixer
+     (dark on light paper, light on dark), so a single
+     color-mix(in lab, --paper-sunk, --ink <pct>) carries correct depth in BOTH
+     schemes without a nested @media — the operands do the flipping.
      Percentages follow the library's surface ordering: buffer deepest, then
      separator and context-gutter, context faintest. */
   --diffs-bg-buffer-override: color-mix(in lab, var(--paper-sunk), var(--ink) 8%);
   --diffs-bg-context-override: color-mix(in lab, var(--paper-sunk), var(--ink) 2%);
   --diffs-bg-context-gutter-override: color-mix(in lab, var(--paper-sunk), var(--ink) 5%);
   --diffs-bg-separator-override: color-mix(in lab, var(--paper-sunk), var(--ink) 6%);
-  /* The per-line hover blends 97%/91% toward this operand (light/dark), so a
-     bare --ink keeps the highlight a subtle, scheme-correct caret grey. */
-  --diffs-bg-hover-override: var(--ink);
-
-  /* The amber selection — the one place caret amber reaches the diff surface.
-     The library mixes --diffs-selection-base over each selected line's own grey;
-     that base falls back to --diffs-modified-base (library-blue), and these two
-     overrides retarget the mix to caret's amber accent. --diffs-bg-selection-
-     override colors the selected line body (gutter buffer, content, annotation,
-     merge-conflict rows); --diffs-bg-selection-number-override colors the line-
-     number column to match. The accent token carries its own light/dark variant,
-     so a bare var() reads amber-on-caret-grey in both schemes. --diffs-modified
-     stays unoverridden, so change semantics keep the library blue. */
-  --diffs-bg-selection-override: var(--accent);
-  --diffs-bg-selection-number-override: var(--accent);
 
   /* The comment-span bracket rail color, one of the caret-owned --diffs-* vars
      beyond the bridge above. caret's bracket overlay (lib/diffview/bracket.ts)
      reads it to paint the rails; the action copies this resolved value onto the
      overlay since that layer is a sibling of the host, not a descendant. A
-     softened amber keeps the rail a span MARKER distinct from the solid amber
-     selection-drag band, brand-tied yet quieter; the accent token's light/dark
+     softened amber keeps the rail a span MARKER distinct from the amber glass
+     over held lines, brand-tied yet quieter; the accent token's light/dark
      variants carry it correctly in both schemes. */
   --diffs-decoration-bar-color: color-mix(in lab, var(--accent) 75%, transparent);
 }
 
 /* The comment-span bracket overlay: a host-side layer of rounded rails marking each
    comment's covered lines, reproducing @pierre/diffs's [data-decoration-bar-stack]
-   SHAPE (a 6px rail with ~5px rounded start/end caps) host-side because the library
-   never emits its decoration-bar attributes at runtime. The layer sits over the
-   .diff-plan scroll content and is click-through; each rail is absolutely positioned
-   by bracket.ts to its line range. A single tier only — depth-tiering nested
-   overlapping comments is a deliberate follow-up (EXC-608). */
+   SHAPE (a rail with rounded start/end caps, narrowed to stand in the 4px between the
+   plan's edge and the glass) host-side because the library never emits its
+   decoration-bar attributes at runtime. The layer sits over the .diff-plan scroll
+   content and is click-through; each rail is absolutely positioned by bracket.ts to its
+   line range. A single tier only — depth-tiering nested overlapping comments is a
+   deliberate follow-up (EXC-608). */
 [data-comment-bracket-layer] {
   position: absolute;
   inset: 0;
@@ -122,8 +108,8 @@
 }
 [data-comment-bracket] {
   position: absolute;
-  left: 2px;
-  width: 6px;
-  border-radius: 5px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
   background-color: var(--diffs-decoration-bar-color, transparent);
 }

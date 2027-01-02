@@ -1,12 +1,12 @@
 // The keyboard cursor on the plan preview. It steps visual lines — each wrapped line on
 // screen — so everything here is layout: line boxes that only exist at a real width, the
-// follow scroll, the `zz`/`zt`/`zb` placement, the band's glide from row to row and the
-// hover's off its row, and the band staying on its text across a resize, a comment card
-// growing above it and a theme switch that rewraps it. happy-dom has no layout, so the
-// pure half stays units: the motion resolution over fake rects in
-// ui/src/lib/previewLines.test.ts and ui/src/state/previewCursor.test.ts, the registry
-// wiring and band mount in ui/src/components/DiffPlanView.test.ts ("DiffPlanView preview
-// cursor"), and the surface pin in ui/src/lib/planView.test.ts.
+// follow scroll, the `zz`/`zt`/`zb` placement, the bar's glide from row to row, and the bar
+// staying on its text across a resize, a comment card growing above it and a theme switch
+// that rewraps it. happy-dom has no layout, so the pure half stays units: the motion
+// resolution over fake rects in ui/src/lib/previewLines.test.ts and
+// ui/src/state/previewCursor.test.ts, the registry wiring and bar mount in
+// ui/src/components/DiffPlanView.test.ts ("DiffPlanView preview cursor"), and the surface
+// pin in ui/src/lib/planView.test.ts.
 //
 // The daemon reflows the plan on ingest, so text is located by content and line counts
 // are read from the DOM.
@@ -14,14 +14,9 @@
 import type { Page } from "@playwright/test";
 
 import { sourceToggle } from "@test/e2e/support/chrome.ts";
-import {
-  expectCursorLine,
-  goToTop,
-  PREVIEW_BAND,
-  press,
-  previewCursor,
-} from "@test/e2e/support/cursor.ts";
+import { expectCursorLine, goToTop, press, previewCursor } from "@test/e2e/support/cursor.ts";
 import { expect, test } from "@test/e2e/support/fixtures.ts";
+import { atRest, HELD_GLASS, INK_BAR } from "@test/e2e/support/glass.ts";
 import {
   awaitPlanReadyForKeys,
   BELOW_COLUMN,
@@ -30,13 +25,11 @@ import {
   openPlanForKeys,
   PLAN_PREVIEW,
   PLAN_SURFACE,
-  PREVIEW_DRAG,
-  PREVIEW_HOVER,
 } from "@test/e2e/support/source-view.ts";
 import { caretThemeVariant, selectThemeFile } from "@test/e2e/support/themes.ts";
 import { CURSOR_SCROLLOFF } from "@ui/src/lib/layout.ts";
 
-// No phrase repeats, so text recorded under the band identifies one place.
+// No phrase repeats, so text recorded beside the bar identifies one place.
 const LONG = [
   "Marmalade reviewers read the plan from top to bottom and stop wherever a step looks wrong,",
   "so the preview has to keep every paragraph readable at any width while the cursor walks",
@@ -82,7 +75,7 @@ const SHAPES = [
   "",
 ].join("\n\n");
 
-/** The band's top in `.diff-plan` content coordinates, which the follow scroll leaves still. */
+/** The bar's top in `.diff-plan` content coordinates, which the follow scroll leaves still. */
 const bandTop = (page: Page): Promise<number> =>
   previewCursor(page).evaluate((el) => (el as HTMLElement).offsetTop);
 
@@ -104,7 +97,7 @@ const textRows = (page: Page, tag: string, word: string) =>
     [PLAN_PREVIEW, tag, word] as const,
   );
 
-/** The preview's characters in text order with their vertical midpoints, and the band's
+/** The preview's characters in text order with their vertical midpoints, and the bar's
  * span, read in one frame so a follow scroll moves both alike. */
 type Snapshot = { chars: { ch: string; mid: number }[]; band: { top: number; bottom: number } };
 
@@ -126,12 +119,12 @@ const snapshot = (page: Page): Promise<Snapshot> =>
       const { top, bottom } = document.querySelector(bandSelector)!.getBoundingClientRect();
       return { chars, band: { top, bottom } };
     },
-    [PLAN_PREVIEW, PREVIEW_BAND] as const,
+    [PLAN_PREVIEW, INK_BAR] as const,
   );
 
 const underBand = ({ band }: Snapshot, mid: number) => mid > band.top && mid < band.bottom;
 
-/** Whether the band's vertical span holds `text`'s first character. Whitespace is ignored:
+/** Whether the bar's vertical span holds `text`'s first character. Whitespace is ignored:
  * the space a line wraps at lays out zero-wide, so the snapshot never holds it. */
 const covers = (s: Snapshot, text: string) => {
   const chars = s.chars.filter((c) => c.ch.trim());
@@ -144,7 +137,7 @@ const covers = (s: Snapshot, text: string) => {
 
 const bandCovers = async (page: Page, text: string) => covers(await snapshot(page), text);
 
-/** The first dozen characters laid out under the band. */
+/** The first dozen characters laid out beside the bar. */
 const bandText = async (page: Page) => {
   const s = await snapshot(page);
   return s.chars
@@ -203,14 +196,14 @@ async function toLongParagraph(page: Page): Promise<void> {
   await expect.poll(() => bandCovers(page, "Marmalade")).toBe(true);
 }
 
-/** Press `key` and wait for the band's top to move off `from`. */
+/** Press `key` and wait for the bar's top to move off `from`. */
 async function stepFrom(page: Page, key: string, from: number): Promise<number> {
   await press(page, key);
   await expect.poll(() => bandTop(page)).not.toBe(from);
   return bandTop(page);
 }
 
-/** Presses j until the band covers `text`, asserting each press moves it down; returns a
+/** Presses j until the bar is on `text`, asserting each press moves it down; returns a
  * snapshot per press. */
 async function walkTo(page: Page, text: string): Promise<Snapshot[]> {
   let top = await bandTop(page);
@@ -229,7 +222,7 @@ async function walkTo(page: Page, text: string): Promise<Snapshot[]> {
 const walkLong = async (page: Page) => (await walkTo(page, "Details")).length;
 
 test.describe("preview cursor motion", () => {
-  test("j and k glide the band a row, a heading's included, and a jump lands it", async ({
+  test("j and k glide the bar a row, a heading's included, and a jump lands it", async ({
     page,
     daemon,
   }) => {
@@ -237,9 +230,11 @@ test.describe("preview cursor motion", () => {
     await press(page, "g", "g");
     await expect.poll(() => bandCovers(page, "Overview")).toBe(true);
 
-    const glides = await glideCounter(page, PREVIEW_BAND);
+    const glides = await glideCounter(page, INK_BAR);
+    await atRest(page);
     await press(page, "j");
     await expect.poll(() => bandCovers(page, "A short")).toBe(true);
+    await atRest(page);
     await press(page, "k");
     await expect.poll(() => bandCovers(page, "Overview")).toBe(true);
     expect(await glides()).toBe(2);
@@ -249,37 +244,23 @@ test.describe("preview cursor motion", () => {
     expect(await glides()).toBe(2);
   });
 
-  test("in visual mode, k glides the selection's band up a row", async ({ page, daemon }) => {
+  test("in visual mode, k glides the selection's pane up a row", async ({ page, daemon }) => {
     await openPreview(page, daemon);
     await press(page, "g", "g", "j");
     await expect.poll(() => bandCovers(page, "A short")).toBe(true);
     await press(page, "V");
-    await expect(page.locator(PREVIEW_DRAG)).toHaveCount(1);
+    await expect(page.locator(HELD_GLASS)).toHaveCount(1);
 
-    const glides = await glideCounter(page, PREVIEW_DRAG);
+    const glides = await glideCounter(page, HELD_GLASS);
+    await atRest(page);
     await press(page, "k");
     await expect.poll(() => bandCovers(page, "Overview")).toBe(true);
-    await expect.poll(glides).toBe(1);
-  });
-
-  test("the hover band glides off the cursor's row onto the next", async ({ page, daemon }) => {
-    await openPreview(page, daemon);
-    await press(page, "g", "g");
-    await expect.poll(() => bandCovers(page, "Overview")).toBe(true);
-    const cursorRow = await previewCursor(page).boundingBox();
-    const next = await page.locator(`${PLAN_PREVIEW} p`).first().boundingBox();
-    if (!cursorRow || !next) throw new Error("the preview did not render");
-    const x = next.x + 100;
-    await page.mouse.move(x, cursorRow.y + cursorRow.height / 2);
-
-    const glides = await glideCounter(page, PREVIEW_HOVER);
-    await page.mouse.move(x, next.y + next.height / 2);
     await expect.poll(glides).toBe(1);
   });
 });
 
 test.describe("preview keyboard cursor", () => {
-  // Each step reads where the band comes to rest, so it lands rather than glides.
+  // Each step reads where the bar comes to rest, so it lands rather than glides.
   test.use({ reducedMotion: "reduce" });
 
   test("j/k step one visual line, and the unit follows the width", async ({ page, daemon }) => {
@@ -353,7 +334,7 @@ test.describe("preview keyboard cursor", () => {
     const start = await bandTop(page);
     await press(page, "Control+d");
     await expect.poll(() => bandTop(page)).not.toBe(start);
-    // The band has already moved, so this cannot pass on a stale frame.
+    // The bar has already moved, so this cannot pass on a stale frame.
     await expect.poll(() => bandCovers(page, "Marmalade")).toBe(false);
     await press(page, "Control+u");
     await expect.poll(() => bandCovers(page, "Marmalade")).toBe(true);
@@ -373,7 +354,7 @@ test.describe("preview keyboard cursor", () => {
           const view = document.querySelector(surface)!.getBoundingClientRect();
           return band.top >= view.top && band.bottom <= view.bottom;
         },
-        [PLAN_SURFACE, PREVIEW_BAND] as const,
+        [PLAN_SURFACE, INK_BAR] as const,
       );
 
     let presses = 0;
@@ -458,16 +439,16 @@ test.describe("preview keyboard cursor", () => {
     await stepFrom(page, "j", await bandTop(page));
     const anchor = await bandText(page);
     await press(page, "V");
-    await expect(page.locator(PREVIEW_DRAG)).toHaveCount(1);
+    await expect(page.locator(HELD_GLASS)).toHaveCount(1);
     await stepFrom(page, "j", await bandTop(page));
     const cursor = await bandText(page);
 
-    /** Whether the visual band's first row, one cursor band tall, holds `text`. */
+    /** Whether the held pane's first row, measured one bar tall, holds `text`. */
     const anchorRowCovers = async (text: string) => {
       const s = await snapshot(page);
-      const drag = await page.locator(PREVIEW_DRAG).boundingBox();
-      if (!drag) return false;
-      const top = drag.y;
+      const heldBox = await page.locator(HELD_GLASS).boundingBox();
+      if (!heldBox) return false;
+      const top = heldBox.y;
       return covers({ ...s, band: { top, bottom: top + (s.band.bottom - s.band.top) } }, text);
     };
     expect(await anchorRowCovers(anchor)).toBe(true);
@@ -549,10 +530,9 @@ test.describe("preview zz / zt / zb", () => {
   // scrollTop read right after a key is a sound absence check.
   test.use({ reducedMotion: "reduce" });
 
-  /** The gaps from the band's visual line to the scroller's top and bottom edges, that
+  /** The gaps from the bar's visual line to the scroller's top and bottom edges, that
    * line's height, and the scroller's scrollTop. The line is measured by its text, as the
-   * follow and the placement measure it: the band spans the full line pitch, which is
-   * taller. */
+   * follow and the placement measure it, rather than by the bar. */
   const placement = (page: Page) =>
     page.evaluate(
       ([surface, root, bandSelector]) => {
@@ -583,7 +563,7 @@ test.describe("preview zz / zt / zb", () => {
           scrollTop: scroller.scrollTop,
         };
       },
-      [PLAN_SURFACE, PLAN_PREVIEW, PREVIEW_BAND] as const,
+      [PLAN_SURFACE, PLAN_PREVIEW, INK_BAR] as const,
     );
   const scrollTop = async (page: Page) => (await placement(page)).scrollTop;
 
@@ -592,7 +572,7 @@ test.describe("preview zz / zt / zb", () => {
   const onTopEdge = (g: Placement) => Math.abs(g.top - CURSOR_SCROLLOFF * g.height) <= 1;
   const onBottomEdge = (g: Placement) => Math.abs(g.bottom - CURSOR_SCROLLOFF * g.height) <= 1;
 
-  /** Presses `keys`, waits for the band to rest where `rests` says, and returns the
+  /** Presses `keys`, waits for the bar to rest where `rests` says, and returns the
    * scrollTop it rests at. */
   async function place(
     page: Page,

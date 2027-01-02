@@ -220,23 +220,6 @@
 
 /* ----- The current line ----- */
 
-/* The pane of glass that marks it, in ReadingLine.svelte. Light paper needs the tint too,
-   because clear glass on it looks like an empty text field. */
-:root[data-duo] {
-  --glass-tint: color-mix(in lab, var(--ink) 11%, transparent);
-  --glass-edge:
-    inset 0 0.5px 0 rgb(255 255 255 / 0.4), inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
-    0 0 0 0.5px rgb(0 0 0 / 0.9);
-  --glass-cast: 0 1px 2px rgb(0 0 0 / 0.6), 0 4px 8px -3px rgb(0 0 0 / 0.7);
-}
-:root[data-duo][data-theme="light"] {
-  --glass-tint: color-mix(in lab, var(--ink) 5%, transparent);
-  --glass-edge:
-    inset 0 1px 0 rgb(255 255 255 / 0.9),
-    0 0 0 0.5px color-mix(in lab, var(--ink) 30%, transparent);
-  --glass-cast: 0 1px 1px rgb(0 0 0 / 0.08), 0 3px 7px -1px rgb(0 0 0 / 0.16);
-}
-
 /* The "+" stands in the lane a phone's preview otherwise gives back to the text. */
 :root[data-duo] .plan-preview {
   --start: var(--lane);

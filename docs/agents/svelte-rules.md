@@ -265,16 +265,16 @@ imports it — stays green under any invocation.
   **The floor binds on the surface the decoration actually renders on**, and that is the
   trap the rule exists to close. `theme.test.ts`'s ink-ramp case measures `--paper` and
   `--paper-raised`, the two chrome surfaces, while the diff view binds `--diffs-bg` to
-  `--paper-sunk` and bands its rows with 2–8% ink over it. Across the palettes
-  `--ink-faint` measures 2.63–5.81 there and **fails 3:1** on catppuccin-latte
-  (2.66–2.99), github-light (2.63–3.07) and dawnfox (2.68–3.00); `--ink-soft` measures
-  4.21–9.84 and clears everywhere. `theme.test.ts` pins the replacement family against
-  exactly that ground and reds naming the palette if a member is stepped back down. **A
-  table is the one exception to the two-way split above: it takes characters away and
-  draws nothing in their place.** Its pipes go transparent and no rule stands in the
-  columns they vacate. Its delimiter row draws nothing either, because the pane's top edge
-  separates the header from the body. The layout alone carries a column boundary: the
-  cells are max-content tracks that hold the source's own spacing.
+  `--paper-sunk`, and the glass over a marked line tints both. Across the palettes, bare
+  and under the glass, `--ink-faint` measures 2.73–5.81 there and **fails 3:1** on
+  catppuccin-latte (2.73–2.99), github-light (2.78–3.07) and dawnfox (2.74–3.00);
+  `--ink-soft` measures 4.09–9.84 and clears everywhere. `theme.test.ts` pins the
+  replacement family against exactly that ground and reds naming the palette if a member
+  is stepped back down. **A table is the one exception to the two-way split above: it
+  takes characters away and draws nothing in their place.** Its pipes go transparent and
+  no rule stands in the columns they vacate. Its delimiter row draws nothing either,
+  because the pane's top edge separates the header from the body. The layout alone carries
+  a column boundary: the cells are max-content tracks that hold the source's own spacing.
   - EXC-864 first drew `--ink-soft` rules in those columns.
   - EXC-1136 faded them on an explicit design call for a low-contrast style, because the
     layout already carries the boundary.
@@ -305,8 +305,8 @@ imports it — stays green under any invocation.
   4.5:1. Plain `--ink-soft` measures 4.42–7.51 there, under 4.5:1 on catppuccin-latte
   (4.42), catppuccin-frappe (4.44) and dawnfox (4.44). **`--rule` and `--rule-strong` are
   chrome-surface tokens and are spent nowhere on the diff body.** At 10% and 16% ink over
-  `--paper-sunk` and its banded rows they measure 1.15–1.37 and 1.24–1.64 — against the
-  1.05 this epic calls indistinguishable, which is a line in the DOM and not on the
+  `--paper-sunk`, bare and under the glass, they measure 1.14–1.36 and 1.24–1.64 — against
+  the 1.05 this epic calls indistinguishable, which is a line in the DOM and not on the
   screen. `coreStyles.test.ts` asserts no DECLARATION in the sheet names either token (the
   comments still name them, deliberately, which is why that assertion scans the
   comment-stripped body). **These seven ranges are stated here and nowhere else** — the
@@ -368,21 +368,21 @@ imports it — stays green under any invocation.
   `[data-md-checkbox] + [data-md-checkbox]::before { content: none; }`. Suppress on the
   adjacent-sibling form rather than reordering rules: it wins on selector weight, so a
   later edit to the block cannot quietly undo it.
-- **The diff-view bridge is amber-selection-only.** The single `.diffview` rule in
-  `app.css` maps caret's tokens onto `@pierre/diffs`'s `--diffs-*` properties. caret
-  adopts the library's surface STRUCTURE — the layered buffer/context/separator depth
-  system, derived per surface with `color-mix(in lab, …)` off caret's paper/ink ramp — not
-  its blue skin. Only the comment SELECTION is recolored to caret amber (via
-  `--diffs-bg-selection-override`); `--diffs-modified` stays library-blue, so the gutter
-  `+`, change-type icons, and merge-conflict incoming read blue for free, and amber stays
-  scarce and brand-reserved (the wordmark, the primary action, the `^`). The `+`/`-`
-  SEMANTICS are caret's, though: `--diffs-addition-color-override`/
-  `--diffs-deletion-color-override` tie to `--ok`/`--danger`, and the library cascades
-  that one base into the line tint, the gutter bar, and the per-token emphasis wash, so
-  all three share one hue. Set only the `*-color-override` base — never a derived
-  `-base`/line-bg/emphasis var. Mix `in lab` only — `oklch` is mangled in the embedding
-  Chrome build, and a pinned library hex fails the no-hex bridge test.
-  `css-bridge.test.ts` pins these invariants.
+- **The diff-view bridge spends amber on one thing:** the rail beside a comment's lines
+  (`--diffs-decoration-bar-color`). The single `.diffview` rule in `app.css` maps caret's
+  tokens onto `@pierre/diffs`'s `--diffs-*` properties. caret adopts the library's surface
+  STRUCTURE — the layered buffer/context/separator depth system, derived per surface with
+  `color-mix(in lab, …)` off caret's paper/ink ramp — not its blue skin. A selection's
+  amber comes from the held glass over its rows (`plan-render-rules.md` § The glass over
+  the plan's lines). `--diffs-modified` stays library-blue, so the gutter `+`, change-type
+  icons, and merge-conflict incoming read blue for free, and amber stays scarce and
+  brand-reserved (the wordmark, the primary action, the `^`). The `+`/`-` SEMANTICS are
+  caret's, though: `--diffs-addition-color-override`/ `--diffs-deletion-color-override`
+  tie to `--ok`/`--danger`, and the library cascades that one base into the line tint, the
+  gutter bar, and the per-token emphasis wash, so all three share one hue. Set only the
+  `*-color-override` base — never a derived `-base`/line-bg/emphasis var. Mix `in lab`
+  only — `oklch` is mangled in the embedding Chrome build, and a pinned library hex fails
+  the no-hex bridge test. `css-bridge.test.ts` pins these invariants.
 - **shadcn components read the same tokens through the shadcn bridge.** The shadcn-svelte
   semantic variables (`--background`, `--primary`, `--border`, …) are `var()`-mapped onto
   caret's tokens in a second `app.css` block (EXC-758), so a copied shadcn component
@@ -540,9 +540,9 @@ what its last frames do over the real distance, not by where it sits at the midp
 **The jump, the `zz`/`zt`/`zb` placement and the cursor follow ride that one curve and
 driver**, differing only in duration. The jump to a place and the placement take
 `--dur-travel`, since a placement can cross half the viewport. The keyboard cursor's
-follow takes `--dur-state`, so the view lands with the cursor band's glide, and since a
-held `j`/`k` retargets it every few frames a jump-length glide would leave the view
-trailing the cursor. Sharing the driver is also what stops them fighting — a follow
+follow takes `--dur-state`, so the view lands with the glide of the cursor's glass, and
+since a held `j`/`k` retargets it every few frames a jump-length glide would leave the
+view trailing the cursor. Sharing the driver is also what stops them fighting — a follow
 landing inside a jump retargets that flight rather than being mistaken for a reader
 grabbing the scrollbar. An iPhone Duo's current line glides on the same curve and the same
 two durations: a follow's for a key that steps, and a jump's for everything else. It
@@ -609,14 +609,11 @@ honors the preference on its own. It is anchored to two real selectors, never a 
 own, so the `#app` anchor alone would leave a portalled dialog free to fade in).
 `motion.test.ts` pins both anchors.
 
-The `@pierre/diffs` render surface is motionless by design. Line hover,
-line/range-selection highlight, the decoration bars, gutter affordances, and hunk-expand
-all change state with instant `color-mix` swaps and carry NO transition or keyframe — the
-library's vendored `style.css` has zero `@keyframes` and zero transitions on the diff
-surface, and selection rendering is rAF-batched in `InteractionManager.ts` for throughput,
-not animation. The multi-line drag-selection highlight is rendered INSTANTLY on purpose:
-motion is deliberately not the lever for making drag-select discoverable — that affordance
-work belongs to the comment surface (CMT), not to a transition on the highlight.
+The `@pierre/diffs` render surface is motionless by design. The decoration bars, gutter
+affordances, and hunk-expand all change state at once and carry NO transition or keyframe
+— the library's vendored `style.css` has zero `@keyframes` and zero transitions on the
+diff surface. The glass over the mouse's line, the keyboard's and a selection does move.
+It is in the light DOM over the surface (`Glass.svelte`) and glides over `--dur-state`.
 
 The diff surface is shadow-encapsulated, so the global reduced-motion rule above cannot
 reach it AND a stray light-DOM transition cannot leak in. The one thing a host CAN do is

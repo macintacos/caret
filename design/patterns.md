@@ -590,10 +590,12 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
   the key's face, as a backlight lights only its own key, so the glow is a light's. While
   the key has nothing to do, the light goes out and the key sits disabled, its bare legend
   in `--lit-off` moulded into the rubber.
-- Not used: glass and heavy gradients. The only glows are lights: the status bar's live
-  LED, the status lights in Settings, the safe-mode toast and the waiting screen's
-  listening stamp (`.led` and `.led-off` in `atoms.css`), each lit in its state's colour,
-  a latched key's corner light, and the waiting screen's lit legend.
+- **Only the pane over the plan's lines is glass** ([§ Plan surface](#plan-surface)). The
+  comment box and the iPhone Duo's selection bar take its edge and shadow.
+- Not used: heavy gradients. The only glows are lights: the status bar's live LED, the
+  status lights in Settings, the safe-mode toast and the waiting screen's listening stamp
+  (`.led` and `.led-off` in `atoms.css`), each lit in its state's colour, a latched key's
+  corner light, and the waiting screen's lit legend.
 
 ### Type and shape
 
@@ -681,27 +683,70 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
 
 ### Plan surface
 
+- **A thin pane of glass marks lines of the plan.** It looks the same in both views, and
+  over prose, tables and code (`ui/src/components/Glass.svelte`, from the `--glass-*`
+  tokens). It lies on the text and is no part of it.
+  - **Clear glass points at one line:** the one under the mouse or the keyboard's,
+    whichever moved last.
+  - **Held glass covers the lines held for a comment:** the ones a drag or the keyboard
+    selects, and the ones an open comment box is on. It is one pane over all of them,
+    filled with `--accent-wash`.
+  - At most two panes show: the held one, and a clear one over another line while a
+    comment box is open.
+  - A pane stands 4px in from the plan's left edge, over the line numbers, and 2px past
+    its lines at top and bottom. It ends 8px past the reading column: the width text wraps
+    at in the preview, and a code block's widest in the source view. Over a table row
+    wider than that, it ends 4px inside the plan's right edge. It stays put while the plan
+    scrolls sideways.
+  - It has a lit edge and a low shadow. Its rim blurs what passes under it, and its middle
+    stays clear to read. Under forced colors it is an outline.
+  - It lowers the contrast of the text under it, so its tint and its fill are faint.
+    `theme.test.ts` holds body text at 4.5:1 under both, in every palette.
+- **The keyboard's line keeps a 3px ink bar** just inside the pane's left edge, wherever
+  the pane is. Once a key moves the line, the "+" beside the mouse's line hides until the
+  mouse moves, because it would say that the comment goes there. While the keyboard
+  selects lines, the "+" stands on the keyboard's line.
+- **The comment box joins the glass over its lines.** It takes the pane's sides and stands
+  3px under it. Under a wide table row, where the pane runs on, the box still ends 8px
+  past the reading column. The corners that face each other tighten to 4px, the pane's top
+  corners widen to 14px, and the box keeps `--composer-radius` at its foot, so the two
+  read as one object. The box has the glass's edge and shadow but is opaque, because
+  people write on it. A saved comment has its own look. In the source view its rail stands
+  in the 4px between the plan's edge and the glass, clear of the pane, the ink bar and the
+  comment box. A saved comment or an unsent one inside held lines is never tinted.
+- **A pane glides between lines that are close together,** over `--dur-state`, once it has
+  rested that long. It lands at once after a far jump, and on a line that follows another
+  sooner than that, so it never trails a sweep of the mouse or a held key. It also lands
+  at once after a scroll or a layout change.
+- **On a touch screen only held glass shows,** because nothing points at a line. Three
+  cases differ:
+  - A keyboard attached to it brings its line's pane.
+  - After you discard a comment box, clear glass and the ink bar stay on its line until
+    the next tap.
+  - An iPhone Duo always marks one line ([§ On an iPhone Duo](#on-an-iphone-duo)).
 - **The current search match is the strongest mark on the page.** Both views share its
   pair of marks.
   - The current match is the mark itself, opaque (`--mark-active`). Its text is whichever
     of `--ink`, `--paper`, `--paper-raised` and `--paper-sunk` reads most strongly on it
-    (`--mark-active-ink`). The preview draws a held selection's band, and the cursor's or
-    the pointer's, over the text. Where they would take that text under 4.5:1, it steps
-    toward white or black. Where not even white or black would hold, the mark steps away
-    from its text before the text steps.
+    (`--mark-active-ink`). Where clear or held glass over it would take that text under
+    4.5:1, it steps toward white or black. Where not even white or black would hold, the
+    mark steps away from its text before the text steps.
   - Every other match is a wash of the mark (`--mark-match`) a step over the `--mark` a
     comment span wears. Its text is `--ink` (`--mark-match-ink`), stepped toward white in
-    dark or black in light where the palette needs it to hold 4.5:1 on the wash. That
-    holds on a chip, a code or table card's floor and a table header too, but not on a
-    chip inside a table header, where no text colour reaches 4.5:1 in five dark palettes.
+    dark or black in light where the palette needs it to hold 4.5:1 on the wash, on a chip
+    and on a code or table card's floor, with and without clear glass over it. Where not
+    even white or black would hold, the wash darkens. On a table header the text holds
+    4.5:1 with no glass over it, but not on a chip inside one, where no text colour
+    reaches it in five dark palettes. [`decisions.md`](decisions.md) lists what falls
+    short under glass.
   - A thematic break (`---`) paints its dashes transparent under a match too, so the mark
     shows as a plain band.
   - `test/e2e/search-marks.e2e.ts` holds both marks' distance from their lines and from
     each other, an other match's lead over a comment span's `--mark`, and their text's
     contrast, in every palette and both views.
-- Hover and drag highlights in the preview cover full visual lines, never part of a line.
-  The file preview's cited band follows the same rule, through the gutter and across the
-  whole scroll width.
+- **Glass covers whole lines, never part of one:** wrapped lines in the preview, source
+  lines in the source view. The file preview's cited band follows the same rule, through
+  the gutter and across the whole scroll width.
 - **A task box is a stamp's pocket** with its check or slash pressed in, drawn in CSS, in
   both views. A 1px `--ink-soft` contact edge holds it to 3:1.
 - **An image stands on a raised pad**, as a table and a code block do, in both views.
@@ -722,9 +767,6 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
     pad's 0.25rem padding, its rim. The scoop's corners nest at `--pad-radius` less the
     rim.
   - A `--table-floor-rule` hairline splits the rows, and no rule divides the columns.
-  - In the source view, hovered and cursor rows band 7% toward `--ink` off `--table-floor`
-    (`ui/src/lib/diffview/coreStyles.ts`), because the diff library's light hover band is
-    the light floor's own colour.
 - **A table's scoop is painted onto its rows**, because a border or a wrapping element
   would shift the monospace grid that search, drag ranges, vim motions and comment anchors
   resolve against.
@@ -746,8 +788,6 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
     plan's paper.
   - Every line sits in the scoop, both fences included. The copy and wrap tray floats over
     the end of the first line, inside the scoop, and its caps are keys.
-  - In the source view, hovered and cursor rows band 7% toward `--ink` off the floor, as a
-    table's do. A selected line keeps the amber band.
   - The pad's side and shadow fall on the line below it, which the plan's reflow always
     leaves blank after a fenced block or a table.
 - **A code block's frame stays put while its code scrolls.** The source view's card and
@@ -758,12 +798,6 @@ specific code areas live in [`docs/agents/`](../docs/agents/).
   `--rubber-gloss` across the border box, because an inset shadow would light the scoop's
   top edge instead. A wide block's scrollbar sits in the scoop, in its own strip below the
   last line. Both views draw the same thin bar.
-- **A row in a table or a code block bands inside its scoop.** In the source view, a
-  hovered or cursor row bands in the scoop alone, and its line number stays unbanded. A
-  band in the gutter would show a gap and the pad's rim between it and the scoop's band.
-  The number and the "+" mark a hovered row, and the keyboard cursor's bar at the gutter's
-  left edge marks a cursor row. A selected line still bands the gutter and the scoop in
-  amber, so a dragged range reads as one band.
 - A chip has one depth. It sits on the chip's outermost member; a nested member, such as
   bold inside a link, carries it on its `::after` through `--nest-depth`, so the members
   show no seam (`ui/src/lib/diffview/coreStyles.ts`).
@@ -879,26 +913,22 @@ takes one.
   on the plan's text that closes the outline does nothing else.
 - **Open and sideways, a file takes half the screen,** so the plan and the file meet at
   the fold. The outline column leaves while the file is open.
-- **One line is always current,** marked from the first paint by a thin pane of glass with
-  a "+" at its left end. The pane rests 40% of the way down the plan, and a swipe moves
-  the plan under it. Near the plan's start it rises to meet the first line, and room under
-  the plan lets the last line come up to it.
-- **The pane lies on the text and is no part of it.** It stands clear of the plan's edges
-  and a little taller than its line, with a lit edge and a low shadow. Its rim blurs what
-  passes under it, and its middle stays clear to read. Selected lines keep their amber
-  band under it. Its tint is the theme's `--ink`, kept faint because it lies over the text
-  and lowers its contrast. Over a selection, links, line numbers and some code colors
-  already fall below 4.5:1. The values are the `--glass-*` tokens in `duo.css`.
+- **One line is always current,** marked from the first paint by clear glass
+  ([§ Plan surface](#plan-surface)) with a "+" at its left end. The pane rests 40% of the
+  way down the plan, and a swipe moves the plan under it. Near the plan's start it rises
+  to meet the first line, and room under the plan lets the last line come up to it.
 - **A tap on the current line or its "+" comments.** A tap on any other line, the next one
   included, brings that line to the pane instead, so a comment never opens on a line the
   reader didn't see marked.
-- **Hold and drag selects lines.** A chip over the plan then shows their count, with
-  Cancel and Comment. Lifting the finger doesn't comment.
+- **Hold and drag selects lines.** The pane turns amber and stretches over all of them,
+  and its "+" stays on the current line. A bar at the plan's foot shows their count, with
+  Cancel and Comment. The bar takes the pane's sides, edge and shadow. It is opaque, and
+  its corners nest round its keys'. Lifting the finger doesn't comment.
 - **While lines are selected, the current line is the selection's moving end.** A swipe
   moves it, and so does a tap on any other line, inside the selection or outside. A tap on
-  the current line, its "+" or Comment on the chip opens a comment on the whole selection.
+  the current line, its "+" or Comment in the bar opens a comment on the whole selection.
 - **Every gesture has a control that does the same:** the "+" comments, Select lines in
-  the `…` menu starts a selection, and the chip ends it.
+  the `…` menu starts a selection, and Cancel in the bar ends it.
 - **The line settles when the plan stops,** onto the nearest line, without moving the
   plan. The glide that brings a tapped line to the pane takes 240ms (`--dur-travel`), and
   none plays under reduced motion.

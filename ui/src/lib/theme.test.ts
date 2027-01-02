@@ -27,6 +27,7 @@ import {
   themeFor,
   themesForScheme,
 } from "$lib/theme.ts";
+import { GLASS_TINT } from "$lib/themes/recipe.ts";
 
 afterEach(() => {
   // Strip any inline vars/attrs a prior paintTheme wrote onto the root.
@@ -83,10 +84,8 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/** A row of the diff surface: `bg` banded with `pct` of `ink`, the shape
- * `color-mix(in lab, --paper-sunk, --ink N%)` paints for the cursor and hover bands.
- * This is the ground every plan-view decoration is really drawn on, as distinct from
- * the two CHROME surfaces the ink-ramp case measures.
+/** `bg` mixed with `pct` (0–1) of `ink`: a tint laid over a surface, or a
+ * `color-mix(in lab, bg, ink N%)`.
  *
  * Mixed in sRGB rather than in lab: the two differ by well under the headroom these
  * floors are measured with, and matching the browser's space exactly would mean
@@ -103,10 +102,6 @@ function banded(bg: string, ink: string, pct: number): string {
     )
     .join("")}`;
 }
-
-/** The bands a plan-view row is drawn over: the bare surface, the hover/cursor tint,
- * and the widest band, which is the darkest ground any decoration sits on. */
-const ROW_BANDS = [0, 0.02, 0.08] as const;
 
 /** The declarations a scheme resolves across the flat sheet, in cascade order: the
  * derived tier's `:root, [data-theme]` block, which carries dark's recipe, and the
@@ -263,6 +258,51 @@ function over(fg: string, ground: string): string {
   return banded(ground, fg.slice(0, 7), alpha === undefined ? 1 : Number.parseInt(alpha, 16) / 255);
 }
 
+type Theme = (typeof THEMES)[BuiltinThemeId];
+
+/** What the plan's text lies on: paper, and a code or table card's floor. */
+const planFloors = (theme: Theme) => [
+  theme.tokens["--paper"],
+  theme.tokens["--paper-sunk"],
+  derived("--table-floor", theme),
+];
+
+/** The rows a search match lies on: each floor, bare and under each chip. */
+function matchRows(theme: Theme): string[] {
+  const chips = [
+    "--chip-bold",
+    "--chip-italic",
+    "--chip-code",
+    "--chip-link",
+    "--chip-ref",
+  ] as const;
+  return planFloors(theme).flatMap((row) => [
+    row,
+    ...chips.map((chip) => over(theme.tokens[chip], row)),
+  ]);
+}
+
+type GlassState = readonly [name: string, glass: (color: string) => string];
+
+/** How much `--ink` the clear glass lays over the plan, 0–1, from the sheet's --glass-tint. */
+function glassTint(scheme: Scheme): number {
+  const tint = /var\(--ink\) (\d+)%, transparent/.exec(schemeDecls(scheme)["--glass-tint"] ?? "");
+  return Number(tint?.[1]) / 100;
+}
+
+/** How a colour reads under the glass over the plan's lines, which tints the text and its
+ * ground alike: nowhere near it, under the clear pane, and under the held one. */
+function glassStates(
+  theme: Theme,
+): readonly [bare: GlassState, clear: GlassState, held: GlassState] {
+  const pct = glassTint(theme.scheme);
+  return [
+    ["bare", (color) => color],
+    ["clear", (color) => banded(color, theme.tokens["--ink"], pct)],
+    ["held", (color) => over(theme.tokens["--accent-wash"], color)],
+  ];
+}
+
 /** A neutral key's label: --ink-soft stepped toward --ink by app.css's --cap-label. */
 function capLabelInk(tokens: Record<string, string>): string {
   const step = /--cap-label:\s*color-mix\(in lab, var\(--ink-soft\), var\(--ink\) (\d+)%\)/.exec(
@@ -386,7 +426,7 @@ describe("THEMES", () => {
       "--accent-ink": "#0a0806",
       "--mark": "#ffa64d2e",
       "--mark-match": "#ffa64d5c",
-      "--mark-match-ink": "#f7f2ea",
+      "--mark-match-ink": "#fcfaf7",
       "--mark-active": "#ffa64d",
       "--mark-active-ink": "#0a0806",
       "--mark-orphan": "#9a8c7e29",
@@ -504,38 +544,67 @@ describe("every theme", () => {
     }
   });
 
-  // The preview lays its bands over the text: a held selection's `--accent-wash`, then the
-  // cursor's or the pointer's, up to 9% of `--ink`. The current match can sit under both.
-  test("holds the current search match's text to 4.5:1 under the preview's bands", () => {
+  test("derives each palette's match colours under the clear glass the sheet paints", () => {
+    for (const scheme of ["dark", "light"] as const) {
+      expect(GLASS_TINT[scheme], scheme).toBe(glassTint(scheme));
+    }
+  });
+
+  test("holds body text to 4.5:1 under the glass, clear and held, on each floor of the plan", () => {
     for (const [id, theme] of themeEntries()) {
-      const { "--mark-active": mark, "--mark-active-ink": ink, "--ink": band } = theme.tokens;
-      for (const wash of [undefined, theme.tokens["--accent-wash"]]) {
-        for (const pct of [0, 0.09]) {
-          const under = (color: string) => banded(wash ? over(wash, color) : color, band, pct);
+      for (const floor of planFloors(theme)) {
+        for (const [state, glass] of glassStates(theme)) {
           expect(
-            contrast(under(ink), under(mark)),
-            `${id} ${wash ? "selected, " : ""}${pct}`,
+            contrast(glass(theme.tokens["--ink"]), glass(floor)),
+            `${id} ${state} on ${floor}`,
           ).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
   });
 
-  // The source view sets a match's text over the match's wash on either paper or a code or
-  // table card's floor, under up to 9% `--ink` of the cursor's or the pointer's band and any
-  // chip, or on a table header's lit pad, strongest at its top.
-  test("holds every other search match's text to 4.5:1 on each ground the source view sets it on", () => {
-    const CHIPS = ["--chip-bold", "--chip-italic", "--chip-code", "--chip-link", "--chip-ref"];
+  test("holds the current search match's text to 4.5:1 under the glass", () => {
     for (const [id, theme] of themeEntries()) {
-      const tokens = theme.tokens as Record<string, string>;
-      const rows = [tokens["--paper"]!, tokens["--paper-sunk"]!, derived("--table-floor", theme)]
-        .flatMap((floor) => [floor, banded(floor, tokens["--ink"]!, 0.09)])
-        .flatMap((row) => [row, ...CHIPS.map((chip) => over(tokens[chip]!, row))]);
-      for (const ground of [...rows, derived("--body", theme), derived("--pad-top", theme)]) {
+      const { "--mark-active": mark, "--mark-active-ink": ink } = theme.tokens;
+      for (const [state, glass] of glassStates(theme)) {
+        expect(contrast(glass(ink), glass(mark)), `${id} ${state}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  // The source view sets a match's text over the match's wash on any floor of the plan, under
+  // any chip, or on a table header's lit pad, strongest at its top.
+  test("holds every other search match's text to 4.5:1 wherever the source view sets it, and under the clear glass", () => {
+    for (const [id, theme] of themeEntries()) {
+      const { "--mark-match-ink": ink, "--mark-match": match } = theme.tokens;
+      const [bare, clear] = glassStates(theme);
+      const headers = [derived("--body", theme), derived("--pad-top", theme)];
+      for (const [[state, glass], grounds] of [
+        [bare, [...matchRows(theme), ...headers]],
+        [clear, matchRows(theme)],
+      ] as const) {
+        for (const ground of grounds) {
+          expect(
+            contrast(glass(ink), glass(over(match, ground))),
+            `${id} ${state} on ${ground}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  // White text can go no further, and a wash dark enough for it would sink into its line.
+  test("holds every other search match's text to 4.5:1 under held glass, or near it on a chip in white", () => {
+    for (const [id, theme] of themeEntries()) {
+      const { "--mark-match-ink": ink, "--mark-match": match } = theme.tokens;
+      const [, , [, held]] = glassStates(theme);
+      const floors: string[] = planFloors(theme);
+      for (const ground of matchRows(theme)) {
+        const onChip = !floors.includes(ground);
         expect(
-          contrast(tokens["--mark-match-ink"]!, over(tokens["--mark-match"]!, ground)),
+          contrast(held(ink), held(over(match, ground))),
           `${id} on ${ground}`,
-        ).toBeGreaterThanOrEqual(4.5);
+        ).toBeGreaterThanOrEqual(onChip && ink === "#ffffff" ? 4.25 : 4.5);
       }
     }
   });
@@ -691,12 +760,11 @@ describe("every theme", () => {
   // WCAG 1.4.11's test for a graphical object required to understand the content, and puts
   // all three under its 3:1 floor. The ink-ramp case above cannot speak to them: it measures
   // --paper and --paper-raised, the two CHROME surfaces, while a marker renders on the diff
-  // surface (--diffs-bg is --paper-sunk, styles/diffview.css) and on the 2-8% ink mixes the
-  // row bands lay over it.
+  // surface (--diffs-bg is --paper-sunk, styles/diffview.css), bare or under the glass.
   //
   // That gap is why every member spends --ink-soft and not the --ink-faint markers take
   // generally. Falsifiable, and it really does bite: swap MARKER_INK to "--ink-faint" and
-  // this reds on the FIRST band it reaches, catppuccin-latte at 2.99.
+  // this reds with no glass over it, catppuccin-latte at 2.99.
   // docs/agents/svelte-rules.md § CSS-token discipline carries the full ranges.
   //
   // The membership is closed by a rule rather than by inspection: a marker whose glyph
@@ -711,19 +779,18 @@ describe("every theme", () => {
   // SELECTORS spend it is coreStyles.test.ts's job. Neither file can catch a SEVENTH
   // replacement marker shipped on --ink-faint; that gap is real and named here rather
   // than papered over.
-  /** Assert `paintOn(theme, ground)` clears the 3:1 non-text floor against every
-   * row-banded ground, on every palette. */
+  /** Assert `paintOn(theme, ground)` clears the 3:1 non-text floor against the diff
+   * surface, bare and under the glass, on every palette. */
   function expectAboveNonTextFloor(
     paintOn: (theme: (typeof THEMES)[BuiltinThemeId], ground: string) => string,
     label: string,
   ): void {
     for (const [id, theme] of themeEntries()) {
       const sunk = theme.tokens["--paper-sunk"];
-      for (const pct of ROW_BANDS) {
-        const ground = banded(sunk, theme.tokens["--ink"], pct);
+      for (const [state, glass] of glassStates(theme)) {
         expect(
-          contrast(paintOn(theme, ground), ground),
-          `${id} ${label} on --paper-sunk banded ${pct * 100}%`,
+          contrast(glass(paintOn(theme, sunk)), glass(sunk)),
+          `${id} ${label} on --paper-sunk, ${state}`,
         ).toBeGreaterThanOrEqual(3);
       }
     }
@@ -742,7 +809,7 @@ describe("every theme", () => {
   // no legible marker survives beside it to argue the decoration is ornamental. That is
   // what puts it under the same 3:1 non-text floor as the replacement family above rather
   // than among the faint supplementary markers, and on the same surface: the diff body is
-  // --paper-sunk (styles/diffview.css) plus the row bands.
+  // --paper-sunk (styles/diffview.css), bare or under the glass.
   //
   // Both tokens a divider suggests first fail there, which is the whole reason this case
   // exists. --rule and --rule-strong are 10% and 16% ink; composited over these grounds

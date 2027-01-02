@@ -113,16 +113,16 @@
     /** Reports the live drag range (ascending) on every change, or null when the
      * gesture ends, so the host can mirror it in a readout. Optional. */
     onLineRangePreview?: (range: { startLine: number; endLine: number } | null) => void;
-    /** The range to keep highlighted in the library's own selection (the amber
-     * selected-line bars) — typically the open composer's range. null clears it.
-     * The library highlights its gutter/+ selection on its own, but never clears it
+    /** The range to keep marked in the library's own selection, which the held glass
+     * covers — typically the open composer's range. null clears it.
+     * The library marks its gutter/+ selection on its own, but never clears it
      * when caret's composer closes; mirroring the composer range here (and clearing
-     * on close) keeps the highlight tied to the composer's lifetime. */
+     * on close) keeps the marks tied to the composer's lifetime. */
     selectedRange?: { startLine: number; endLine: number } | null;
     /** The 1-based line the keyboard cursor sits on, tagged data-caret-cursor on
-     * its shadow row so the override sheet paints the cursor band (EXC-788). null
-     * clears it. Distinct from selectedRange: the cursor is a persistent, neutral
-     * focus marker, not the amber composer selection. */
+     * its shadow row, where sourceMarks.ts finds it (EXC-788). null clears it.
+     * Distinct from selectedRange: the cursor is a persistent, neutral focus
+     * marker, not the amber composer selection. */
     cursorLine?: number | null;
     /** The vim `/` search matches to highlight (EXC-832): 0-based-column spans over
      * the rendered source, painted via the CSS Custom Highlight API in the repaint
@@ -138,6 +138,8 @@
     /** Shift is held: a press selects text rather than lines, so the body shows the
      * text cursor. */
     selectText?: boolean;
+    /** The keyboard moved the line last, so the "+" leaves the mouse's. */
+    keysLead?: boolean;
     /** The 1-based line the closed fold hides the plan from; null or omitted hides
      * nothing. */
     foldedFrom?: number | null;
@@ -166,6 +168,7 @@
     currentMatchIndex = -1,
     reflowedBlocks,
     selectText = false,
+    keysLead = false,
     foldedFrom = null,
   }: Props = $props();
 
@@ -227,13 +230,13 @@
   };
   const lineClick = $derived(onLineComment == null ? undefined : handleLineClick);
 
-  // The range the band currently covers, mirrored non-reactively so the observer and
+  // The range currently marked selected, mirrored non-reactively so the observer and
   // the repaint pass below can re-apply the cards' share of it without re-arming on
   // every row a drag crosses — the same shape cursorMirror and searchMirror use.
   let selectionMirror: SelectedLines | null = null;
 
   /** Take a range the library or the composer reports, and repaint the cards' share
-   * of the band from it. Ascending: the library reports a gutter drag in gesture
+   * of the marks from it. Ascending: the library reports a gutter drag in gesture
    * order, so an upward drag arrives end-first. */
   function trackSelection(range: { start: number; end: number } | null): void {
     selectionMirror =
@@ -330,7 +333,7 @@
       onPreview: (range) => {
         const lines = range == null ? null : { start: range.startLine, end: range.endLine };
         lifecycle.select(lines);
-        // The cards' share of that band, from the same range. setSelectedLines renders
+        // The cards' share of those marks, from the same range. setSelectedLines renders
         // synchronously and fires none of the library's selection callbacks, so this is
         // the body drag's only route into the mirror — and the body drag is caret's own
         // range gesture, not the library's.
@@ -407,8 +410,8 @@
     trackSelection(range);
   });
 
-  // The cards' half of the band, kept in step with the library's. renderSelection
-  // reaches only [data-content]'s direct children, so a carded row goes unbanded
+  // The cards' half of the marks, kept in step with the library's. renderSelection
+  // reaches only [data-content]'s direct children, so a carded row goes unmarked
   // however the selection arrived; this observer is the trigger, rather than a call
   // beside each source, because the library queues that render in a rAF it registers
   // BEFORE reporting the change — painting from the callback alone would be wiped by
@@ -621,7 +624,7 @@
       // Re-paint the search highlights too: the CSS Custom Highlight ranges point at
       // the old rows the repaint just replaced, so rebuild them against the fresh DOM.
       paintSearchHighlights(root, searchMirror, searchIndexMirror);
-      // And the cards' share of the selection band, last: the rows only just moved
+      // And the cards' share of the selection's marks, last: the rows only just moved
       // into their cards above, and the library marked them while they were still
       // flat, so this is what re-states the marks a re-card could not carry.
       paintCardSelection(root, selectionMirror);
@@ -666,4 +669,5 @@
 <div
   bind:this={container}
   class="diffview"
-  data-select-text={selectText ? "" : undefined}></div>
+  data-select-text={selectText ? "" : undefined}
+  data-keys-lead={keysLead ? "" : undefined}></div>

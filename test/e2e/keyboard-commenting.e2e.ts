@@ -116,7 +116,7 @@ test("Esc in visual mode clears the selection without commenting and keeps the c
   await expect(hint).toBeVisible();
   await expect(hint.locator("[data-slot='kbd']")).toHaveCount(2);
 
-  // Esc exits visual mode: the selection band and the hint clear, no composer
+  // Esc exits visual mode: the selected lines and the hint clear, no composer
   // opens, and the cursor stays where it was. A second Esc has nothing to clear,
   // so it leaves the cursor exactly where it is (EXC-834).
   await page.keyboard.press("Escape");

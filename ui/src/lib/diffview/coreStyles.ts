@@ -45,14 +45,14 @@ const HEADING_FONT_RULES = HEADING_LEVELS.map(
 
 // caret's adjustments layered over the vendored core stylesheet. The gutter and
 // content sit in adjacent grid columns with no gap, which reads cramped — line
-// numbers crowd the code, most visibly under a line's hover highlight. Inline-start
-// padding on the content column opens that seam without shifting the gutter, and
-// also gives the hover "+" comment button a lane to sit in. By default the library
-// pins that button to the number column's right edge and pulls it left with a
-// negative margin, so it overlaps the line number; widening that negative margin
-// nudges it past the digits into the gutter→content seam instead. That margin
-// value is empirical — tuned against the library's own `calc(1ch - 1lh)` offset,
-// so it may need revisiting if @pierre/diffs changes its gutter layout.
+// numbers crowd the code. Inline-start padding on the content column opens that
+// seam without shifting the gutter, and also gives the hover "+" comment button a
+// lane to sit in. By default the library pins that button to the number column's
+// right edge and pulls it left with a negative margin, so it overlaps the line
+// number; widening that negative margin nudges it past the digits into the
+// gutter→content seam instead. That margin value is empirical — tuned against the
+// library's own `calc(1ch - 1lh)` offset, so it may need revisiting if
+// @pierre/diffs changes its gutter layout.
 //
 // The gutter "+" carries caret's accent. The library fills [data-utility-button]
 // with var(--diffs-modified-base) — library blue — which the amber-selection-only
@@ -66,7 +66,7 @@ const HEADING_FONT_RULES = HEADING_LEVELS.map(
 // press.
 const CARET_OVERRIDES = `
   /* Single source for the gutter→content seam width (EXC-664). The content inset
-     that opens the seam and the selected-band pull that fills it must move
+     that opens the seam and the banded-row pull that fills it must move
      together, so they share one named value rather than coupled literals. */
   :host { --caret-seam: 20px; }
   [data-content] { padding-inline-start: var(--caret-seam); }
@@ -74,26 +74,18 @@ const CARET_OVERRIDES = `
   [data-column-number] { padding-left: var(--caret-number-lead, 2ch); }
   /* styles/duo.css parts the header from the first line. */
   [data-diffs-header] { margin-bottom: var(--caret-header-gap, 0); }
-  /* Four more of the same kind, one level down (EXC-865).
+  /* Three more of the same kind, one level down (EXC-865).
 
      --caret-card-inset is how far the content column's own indented surfaces sit in from
-     it — the fenced-code row and the code card both spend it — and the band extension that
-     reaches across it must be the same number or the band stops short. --caret-read-max is
-     the reading cap those two surfaces share; a comment anchored inside a card is capped by
-     it too, so the composer cannot outgrow the card that scrolls it. EXC-870's inline image
-     spends both as well. --caret-code-bar is a scrolling code card's bar, whose lane the
-     gutter clears beside the card's last row.
-
-     --caret-gutter-divider is NOT caret's: it restates the library's own
-     border-right on a gutter cell (2px, its --diffs-gap-style default, which caret
-     never overrides). The band extension is positioned from the cell's PADDING box, so
-     without adding the border back it lands 2px short of the card and leaves a
-     surface-coloured hairline in the seam it exists to fill. */
+     it — the fenced-code row and the code card both spend it. --caret-read-max is the
+     reading cap those two surfaces share; a comment anchored inside a card is capped by it
+     too, so it cannot outgrow the card that scrolls it. EXC-870's inline image spends both
+     as well, and sourceMarks.ts ends the glass by them. --caret-code-bar is a scrolling
+     code card's bar, whose lane the gutter clears beside the card's last row. */
   :host {
     --caret-card-inset: 0.75rem;
     --caret-read-max: 720px;
     --caret-code-bar: 12px;
-    --caret-gutter-divider: 2px;
   }
   /* A closed fold (foldStart.ts): the first folded row and every one after it, in both
      columns. Important, over the display: contents a gutter card carries inline. */
@@ -144,31 +136,19 @@ const CARET_OVERRIDES = `
       0 1px 1px var(--rubber-cast-near);
   }
 
-  /* EXC-788: the focused-line cursor. SourceView tags BOTH cells of the row the
-     keyboard cursor sits on (j/k, Ctrl+d/u, gg/G, ]]/[[, }/{) — the content
-     [data-line] and its gutter [data-column-number], mirroring the library's own
-     [data-selected-line] — with data-caret-cursor. A faint neutral band
-     illuminates the whole row, and a solid bar hangs off the gutter's far-left
-     edge (left of the line number) as the caret marker. Deliberately NON-amber
-     (amber stays reserved for the selection band), so the three affordances read
-     distinct: bar + row band = cursor, "+" = hover, amber band = selection. No
-     transition — the diff surface swaps state instantly (svelte-rules § Motion).
-     :not([data-selected-line]) yields a selected line to the amber band; declared
-     before the code-block rules so a cursor on a fenced line gets the pane's band.
-     The band joins across the gutter→content seam through the shared seam-fill
-     :is() groups below, which list data-caret-cursor alongside hover/selection.
-
-     Descendant rather than child, here and in the three gutter rules that follow it
-     (the selection tick and its ::after, and the divider clearing below). A fence's or a
-     table's gutter cells sit inside a display:contents card, so a child combinator stops
-     matching them and the 3px caret bar silently drops out. The card has no box, so
-     widening changes nothing else. */
-  [data-gutter] [data-column-number][data-caret-cursor]:not([data-selected-line]) {
-    background-color: color-mix(in lab, var(--paper), var(--ink) 7%);
-    box-shadow: inset 3px 0 0 0 var(--ink);
+  /* A marked row of the plan keeps its own look, because the glass marks it from over the text
+     (components/PlanGlass.svelte). */
+  [data-file] :is([data-hovered], [data-selected-line]) {
+    --diffs-computed-selected-line-bg: var(--diffs-computed-diff-line-bg);
+    --diffs-computed-hovered-line-bg: var(--diffs-computed-editor-active-line-bg);
   }
-  [data-content] [data-line][data-caret-cursor]:not([data-selected-line]) {
-    background-color: color-mix(in lab, var(--paper), var(--ink) 7%);
+  [data-file] { --diffs-selection-number-fg: var(--diffs-fg-number); }
+  /* The keyboard moved the line last (SourceView's keysLead), and a "+" beside the mouse's
+     would say that a comment goes there. Beside a selection's end, one does. */
+  :host([data-keys-lead])
+    :not([data-selected-line])
+    > [data-gutter-utility-slot]:not(:focus-within) {
+    visibility: hidden;
   }
 
   /* Shift selects text rather than lines (SourceView's selectText). */
@@ -176,39 +156,12 @@ const CARET_OVERRIDES = `
     cursor: text;
   }
 
-  /* Multi-line selection affordance (GitHub-style). During a click-drag range
-     select, the library renders the "+" button only in the row under the pointer
-     (the one it flags [data-hovered]); the other selected rows would otherwise
-     show nothing in the seam. Give each of those a faded accent tick centered in
-     the "+" lane, so the whole range reads as one selection and it's clear the
-     button rides with the pointer. Scoped to :not([data-hovered]) so it never
-     doubles up with the real button on the active row. */
-  [data-gutter] [data-column-number][data-selected-line]:not([data-hovered]) {
-    position: relative;
-  }
-  [data-gutter] [data-column-number][data-selected-line]:not([data-hovered])::after {
-    content: "";
-    position: absolute;
-    top: 22%;
-    bottom: 22%;
-    right: calc(var(--caret-seam) / -2 - 1.5px);
-    width: 3px;
-    border-radius: var(--radius);
-    background-color: var(--accent);
-    opacity: 0.45;
-    pointer-events: none;
-  }
-
   /* An uncarded code row's white-space: pre text must never stretch the content column's
-     track to the widest line, which widens the whole plan surface. An unselected row is
-     capped at the reading width, below; a selected one, which keeps its full-bleed band, is
-     size-contained instead. Both leave the text wider than its box, so the clip keeps it off
+     track to the widest line, which widens the whole plan surface. The row is capped at the
+     reading width, below, which leaves the text wider than its box, so the clip keeps it off
      the surface. Inline axis only, so the fence-glyph nudges below are not shaved. */
   [data-content] > [data-line][data-code-line] {
     overflow-x: clip;
-  }
-  [data-content] > [data-line][data-code-line][data-selected-line] {
-    contain: inline-size;
   }
 
   /* A fenced block's rows outside their card: the frame between a library repaint and the
@@ -217,7 +170,7 @@ const CARET_OVERRIDES = `
      boundary, so it shows the scoop's floor where the scoop will be, at the card's inset and
      cap. The end rows take the card's whole height, rim included, so re-carding moves
      nothing below the block. */
-  [data-content] > [data-line][data-code-line]:not([data-selected-line]) {
+  [data-content] > [data-line][data-code-line] {
     background-color: var(--table-floor);
     margin-inline-start: var(--caret-card-inset);
     margin-inline-end: var(--caret-card-inset);
@@ -242,11 +195,11 @@ const CARET_OVERRIDES = `
      the language, a baseline word that its row's top padding has pushed low, moves
      up. Both offsets are em-relative eyeball values — the two knobs to tune if either
      token looks off center. */
-  [data-content] > [data-line][data-code-end]:not([data-selected-line]) [data-code-fence] {
+  [data-content] > [data-line][data-code-end] [data-code-fence] {
     position: relative;
     top: 0.2em;
   }
-  [data-content] > [data-line][data-code-start]:not([data-selected-line]) [data-code-lang] {
+  [data-content] > [data-line][data-code-start] [data-code-lang] {
     position: relative;
     top: -0.12em;
   }
@@ -314,10 +267,7 @@ const CARET_OVERRIDES = `
      corners from a box of its own, the pseudo-element below. That is why the start/end
      attributes exist rather than a blanket border-radius, and it is the same
      shape data-code-start / data-code-end already draw for fenced blocks. Logical
-     longhands so the ends follow the writing direction. The selection guard that drops
-     these chips on a drag-selected row sits on the per-member tint variables below
-     rather than on the shared fill, so the link chip can keep the opposite policy; see
-     the note there. */
+     longhands so the ends follow the writing direction. */
   /* A theme file's markdown styles, as the --markdown-* properties theme.ts paints. Their
      colors mostly arrive through shiki; their font styles cannot, for the light-dark()
      reason the next block gives, so each element's tagged box reads them here. A heading
@@ -366,12 +316,7 @@ const CARET_OVERRIDES = `
 
      So the decoration pass's own attributes carry it. That is also why the emphasis rules in
      caret-theme.ts are still worth having: their MARKER half is a color, so it does survive,
-     and it is what splits a bold span into three tokens for this pass to tag.
-
-     Deliberately NOT guarded by :not([data-selected-line]). Weight and slant are what the
-     text IS, not decoration on top of it — a selected row still contains bold text — so only
-     the chip tint below drops on selection. Same distinction EXC-880 draws for the reference
-     chip, arrived at from the other side. */
+     and it is what splits a bold span into three tokens for this pass to tag. */
   [data-content] [data-line] [data-md~="bold"] {
     font-weight: bold;
   }
@@ -400,29 +345,16 @@ const CARET_OVERRIDES = `
     text-underline-offset: 0.22em;
   }
 
-  /* The guard rides each member's own tint VARIABLE rather than the shared fill rule
-     below, because the members disagree about it. Bold, italic and code are decoration, so
-     they drop on a row the reviewer has drag-selected and the band reads as one flat shape.
-     Code sides with them rather than with the link because it marks a span instead of
-     offering an action (EXC-868); the file reference inside a codespan keeps its own
-     fill either way, so a selected citation still shows where it can be opened.
-     The link chip does not, and the reason is consistency across the family rather than
-     necessity: EXC-880 keeps the file-reference chip lit under a selection because an
-     affordance's chip is not decoration to be tidied away, and a link chip vanishing
-     beside a reference chip on the SAME selected row reads as a glitch rather than as a
-     policy. (Not because the tint is the only mark a link has — the ink and dotted
-     underline above are ungated too, for the separate reason that they are what the text
-     IS, the same footing bold's weight sits on.) background-image is ONE property, so a
-     second unguarded rule would replace the whole stack rather than add a layer to it; an
-     unset variable falling back to transparent is what lets one stack carry two
-     policies. */
-  [data-content] [data-line]:not([data-selected-line]) [data-md~="bold"] {
+  /* Each member's tint is a variable of its own, because background-image is ONE property: a
+     second rule would replace the whole stack below rather than add a layer to it, and an
+     unset variable falls back to transparent. */
+  [data-content] [data-line] [data-md~="bold"] {
     --md-bold: var(--chip-bold);
   }
-  [data-content] [data-line]:not([data-selected-line]) [data-md~="italic"] {
+  [data-content] [data-line] [data-md~="italic"] {
     --md-italic: var(--chip-italic);
   }
-  [data-content] [data-line]:not([data-selected-line]) [data-md~="code"] {
+  [data-content] [data-line] [data-md~="code"] {
     --md-code: var(--chip-code);
   }
   [data-content] [data-line] [data-md~="link"] {
@@ -432,17 +364,17 @@ const CARET_OVERRIDES = `
      pill's depth on the element and takes the nested one on its ::after, or one pill would
      change depth at the seam. A citation is excluded: it is raised end to end, below. */
   [data-content]
-    [data-line]:not([data-selected-line])
+    [data-line]
     [data-md~="bold"]:not([data-md-inner~="bold"], [data-md-cite]) {
     box-shadow: var(--chip-stamped);
   }
   [data-content]
-    [data-line]:not([data-selected-line])
+    [data-line]
     [data-md~="italic"]:not([data-md-inner~="italic"], [data-md-cite]) {
     box-shadow: var(--chip-stamped);
   }
   [data-content]
-    [data-line]:not([data-selected-line])
+    [data-line]
     [data-md~="code"]:not([data-md-inner~="code"], [data-md-cite]) {
     box-shadow: var(--chip-stamped);
   }
@@ -457,13 +389,7 @@ const CARET_OVERRIDES = `
       linear-gradient(var(--md-link, transparent), var(--md-link, transparent));
     padding-block: var(--chip-pad-block);
   }
-  /* No selection guard, matching the link tint above: the link chip has to keep its
-     round-rect inside a drag-selection. Ungated costs the other members nothing — a bold
-     or italic token on a selected row has no tint at all (the rule above withholds it) and
-     the amber band is painted on the ROW rather than the token, so there is no background
-     for a radius to clip.
-
-     The INLINE padding rides these same two attributes rather than [data-md] above, and
+  /* The INLINE padding rides these same two attributes rather than [data-md] above, and
      that pairing is load-bearing rather than tidy. A pill fragmented into several runs is
      several elements — a bold element wrapping a codespan is three — and inline padding on
      each of them would open a gap around every interior fragment, spacing the pill's own
@@ -521,17 +447,14 @@ const CARET_OVERRIDES = `
      glyphs — a positioned descendant paints ABOVE inline content by default, which would
      wash the very text it is meant to sit behind. z-index: 0 on the token then makes the
      token a stacking context so that -1 stays INSIDE it; without it the pseudo would sink
-     past the row and disappear under the hover and selection bands, which are backgrounds
-     on the row.
+     past the row and disappear under the row's own background.
 
      The tint variables mirror the token's own one level down: --md-<member> is reset to
      initial so the layer on the element paints nothing (a custom property set to initial
      is guaranteed-invalid, so var() falls back to transparent), and --nest-<member>
      carries it here instead. Each member's rule names both halves, so a nested member can
      never be painted twice — once on the element and once on the pseudo would double its
-     alpha and read as a third tint. The selection policy is carried per member exactly as
-     above and for the same reasons: bold, italic and code are decoration and drop on a
-     drag-selected row, the link chip is an affordance and keeps its tint.
+     alpha and read as a third tint.
 
      ::after rather than ::before, and that is not a coin toss: a citation inside a bold
      element is a file reference that is ALSO a nested code member, and the reference draws
@@ -547,21 +470,21 @@ const CARET_OVERRIDES = `
      fragment takes its own slice of the background, and the member gives up only its inner
      corners. */
   [data-content]
-    [data-line]:not([data-selected-line])
+    [data-line]
     [data-md~="bold"][data-md-inner~="bold"]:not([data-table-cell] *) {
     --md-bold: initial;
     --nest-bold: var(--chip-bold);
     --nest-depth: var(--chip-stamped);
   }
   [data-content]
-    [data-line]:not([data-selected-line])
+    [data-line]
     [data-md~="italic"][data-md-inner~="italic"]:not([data-table-cell] *) {
     --md-italic: initial;
     --nest-italic: var(--chip-italic);
     --nest-depth: var(--chip-stamped);
   }
   [data-content]
-    [data-line]:not([data-selected-line])
+    [data-line]
     [data-md~="code"][data-md-inner~="code"]:not([data-table-cell] *) {
     --md-code: initial;
     --nest-code: var(--chip-code);
@@ -931,12 +854,7 @@ const CARET_OVERRIDES = `
      clamps to a pill at this width, which is what keeps the bar a round-rect rather than a
      hairline — and rounded ends that merely TOUCH pinch visibly at every row seam, so the
      bars overlap by a pixel and the pinch closes. What is left is the intended shape: round
-     ends at the top and bottom of the quote, one unbroken line between them.
-
-     No selection guard, and deliberately: the emphasis chips drop their tint on a
-     drag-selected row because a tint is decoration, but this bar is what the marker IS —
-     the same footing bold's weight sits on a few rules above. A quoted row that lost its
-     bars inside a selection would lose its depth, not just its polish. */
+     ends at the top and bottom of the quote, one unbroken line between them. */
   [data-content] [data-line] [data-md-quote] {
     position: relative;
     color: transparent;
@@ -959,11 +877,9 @@ const CARET_OVERRIDES = `
      issue asks for: a link, a codespan or a bold pill inside a quote keeps its treatment,
      quieter, rather than losing it.
 
-     It cannot ride [data-line] itself. The amber drag-selection band and the hover band
-     are background-colors on that element, so a row-level opacity would fade them too and
-     a selected quoted row would read differently from a selected unquoted one. The marker
-     child is exempt: it carries the bar, and dimming the bar with the ink it replaced
-     would cost exactly the legibility the bar exists for.
+     It cannot ride [data-line] itself, which holds the marker child. That one is exempt: it
+     carries the bar, and dimming the bar with the ink it replaced would cost exactly the
+     legibility the bar exists for.
 
      The two combinators are chosen separately and neither is free. DESCENDANT at the
      [data-content] end, so a row a scroll card has re-parented still matches. CHILD at
@@ -1005,19 +921,18 @@ const CARET_OVERRIDES = `
      on the surface this actually renders on. --rule-strong was the obvious pick — the
      level bars above reject the rule tokens only for a 2px mark, on the grounds that they
      are "sized for hairlines that span a whole edge", and this IS that hairline — but
-     those tokens are 10% and 16% ink, and composited over --paper-sunk and the row's own
-     2-8% bands both sit barely above the 1.05 this epic treats as indistinguishable: the
-     line is in the DOM and not on the screen. --ink-faint, the marker ink the chip family
-     prescribes, is the other candidate and misses WCAG 1.4.11's 3:1 floor in the lightest
-     palettes, the gap EXC-860 measured for the checkbox (docs/agents/svelte-rules.md
-     § CSS-token discipline).
+     those tokens are 10% and 16% ink, and composited over --paper-sunk both sit barely above
+     the 1.05 this epic treats as indistinguishable: the line is in the DOM and not on the
+     screen. --ink-faint, the marker ink the chip family prescribes, is the other candidate
+     and misses WCAG 1.4.11's 3:1 floor in the lightest palettes, the gap EXC-860 measured
+     for the checkbox (docs/agents/svelte-rules.md § CSS-token discipline).
 
      That floor binds here, which is the part worth being explicit about rather than
      inheriting. The glyphs above are transparent, so this line is the ONLY thing carrying
      "a section break sits here". A decoration beside a legible marker could argue it is
      ornamental; one that has replaced its marker cannot. --ink-soft clears it everywhere and
-     is pinned in theme.test.ts against the banded diff surface, the same shape
-     and for the same reason as the checkbox's pin.
+     is pinned in theme.test.ts, the same shape and for the same reason as the checkbox's
+     pin.
 
      No inset and no margin: the row must keep its height to the character, since the gutter
      numbers are one per row and a rule that changed the vertical rhythm would be visible as
@@ -1026,14 +941,11 @@ const CARET_OVERRIDES = `
      own line box.
 
      That origin is CONTENT-BOX rather than the padding-box default, and it is not a detail:
-     the seam-fill group below pulls a banded row 20px left (a negative inline margin with
-     the inset re-added as padding) whenever it is hovered, cursored or selected, which is
-     every time the comment affordance is revealed. A percentage of the padding box would
-     grow with that pull and the divider would lengthen 20px into the gutter lane and snap
-     back. The content box is invariant under the pull — the margin and the padding cancel —
-     so the rule spans the character column and stays that length in every row state. The
-     rule survives those states deliberately: the band is a background-color and this is a
-     background-image over it, the same standing the bars take.
+     the seam-fill group below pulls a hovered row 20px left (a negative inline margin with
+     the inset re-added as padding). A percentage of the padding box would grow with that
+     pull and the divider would lengthen 20px into the gutter lane and snap back. The content
+     box is invariant under the pull — the margin and the padding cancel — so the rule spans
+     the character column and stays that length.
 
      A vim-search hit landing on a rule row paints its mark with no glyph inside it: the
      row keeps its text transparent under both search highlights, which otherwise set a
@@ -1061,8 +973,8 @@ const CARET_OVERRIDES = `
      native horizontal scroll container — a wide block scrolls as one unit (short lines follow
      the wide ones, one scrollbar at the bottom, no per-row jelly). The card is a subgrid, so
      its rows still map to the parent row tracks and the gutter line numbers stay aligned. Its
-     column is at least the pane's width, so a band on a fitting block runs edge to edge, and
-     at most the widest line, which is the scroll range; max-width caps the visible card.
+     column is at least the pane's width and at most the widest line, which is the scroll
+     range; max-width caps the visible card.
 
      The card is also the block's frame, built as a table's is: a raised rubber pad of the
      window's --body, its code in a scoop on its face, on --table-floor. Everything that draws
@@ -1097,13 +1009,12 @@ const CARET_OVERRIDES = `
     z-index: 1;
   }
   /* The library paints every line with its own --diffs-bg, so clear it inside the card for
-     the floor to show through; keep the code's 2ch inset and end padding. A selected line is
-     left to the library's amber highlight (EXC-664) via the :not guard. */
+     the floor to show through; keep the code's 2ch inset and end padding. */
   [data-content] > [data-code-card] > [data-line][data-code-line] {
     padding-inline-start: 2ch;
     padding-inline-end: 0.75rem;
   }
-  [data-content] > [data-code-card] > [data-line][data-code-line]:not([data-selected-line]) {
+  [data-content] > [data-code-card] > [data-line][data-code-line] {
     background-color: transparent;
   }
   /* The pane's air above the opening fence and below the closing one; less below, because a
@@ -1117,9 +1028,9 @@ const CARET_OVERRIDES = `
   }
   /* The card's border, and a scrolling card's bar, land in its end row tracks outside its
      first and last rows. The gutter mirror is display: contents, so the cells beside those
-     rows clear the same space as margin, which keeps each number on its line and a band as
-     tall in the gutter as on the code. The first cell takes its row's air as padding; the
-     hover "+" hangs from the cell's padding edge, so it steps down with the number.
+     rows clear the same space as margin, which keeps each number on its line. The first cell
+     takes its row's air as padding; the hover "+" hangs from the cell's padding edge, so it
+     steps down with the number.
 
      The bar's margin is also what holds its lane open in the row track: Chromium leaves a
      subgrid's auto scrollbar out of the tracks it has already sized, and the bar then hangs
@@ -1175,11 +1086,11 @@ const CARET_OVERRIDES = `
   }
   /* The card's fence lines need the same glyph-centering nudges as the uncarded fallback above
      (whose rules match direct-child rows only). */
-  [data-content] > [data-code-card] > [data-line][data-code-end]:not([data-selected-line]) [data-code-fence] {
+  [data-content] > [data-code-card] > [data-line][data-code-end] [data-code-fence] {
     position: relative;
     top: 0.2em;
   }
-  [data-content] > [data-code-card] > [data-line][data-code-start]:not([data-selected-line]) [data-code-lang] {
+  [data-content] > [data-code-card] > [data-line][data-code-start] [data-code-lang] {
     position: relative;
     top: -0.12em;
   }
@@ -1242,8 +1153,7 @@ const CARET_OVERRIDES = `
      card, so cells line up across rows while every row keeps its own box. That last part
      is why a real table element was refused rather than merely awkward: table rows cannot
      participate in the parent's row tracks, and display: contents rows would drop the box
-     the library's selection and hover fills, the cursor band and the annotation anchors
-     all need.
+     the line marks and the annotation anchors need.
 
      NO max-width and NO overflow, which is the one place this card parts company with the
      code card above. A fenced block is a different MODE of reading and earns a panel with
@@ -1306,39 +1216,12 @@ const CARET_OVERRIDES = `
     z-index: 1;
   }
   /* The library paints every line with its own --diffs-bg. Inside the card the rail's two
-     rows clear it to show the bezel and the rest take the pane's floor. The banded states
-     are carved out, so a hovered, cursored or drag-selected row keeps its band; shorten
-     these lists and the band goes silently. */
-  [data-content]
-    > [data-table-card]
-    > :not(
-      [data-table-head],
-      [data-table-rule],
-      [data-selected-line],
-      [data-hovered],
-      [data-caret-cursor]
-    ) {
+     rows clear it to show the bezel and the rest take the pane's floor. */
+  [data-content] > [data-table-card] > :not([data-table-head], [data-table-rule]) {
     background-color: var(--table-floor);
   }
-  [data-content]
-    > [data-table-card]
-    > [data-line]:is([data-table-head], [data-table-rule]):not(
-      [data-selected-line],
-      [data-hovered],
-      [data-caret-cursor]
-    ) {
+  [data-content] > [data-table-card] > [data-line]:is([data-table-head], [data-table-rule]) {
     background-color: transparent;
-  }
-  /* The library mixes its hover and cursor bands into the plan's paper, which on light
-     palettes lands on the floor's own colour; in the pane they step off the floor. */
-  [data-content]
-    > [data-table-card]
-    > [data-line]:is([data-hovered], [data-caret-cursor]):not(
-      [data-table-head],
-      [data-table-rule],
-      [data-selected-line]
-    ) {
-    background-color: color-mix(in lab, var(--table-floor), var(--ink) 7%);
   }
   /* The scoop, painted on its rows: a border or a wrapper would move the monospace grid
      the search, drag ranges, vim motions and comment anchors resolve against. Only the
@@ -1351,9 +1234,8 @@ const CARET_OVERRIDES = `
     border-top-left-radius: calc(var(--pad-radius) - 0.25rem);
     border-top-right-radius: calc(var(--pad-radius) - 0.25rem);
   }
-  /* The end rows' corners. A BANDED row is opaque, so a selected or cursored first row
-     would paint square corners into the bezel's arc, and the last child's corners are the
-     pane's, concentric with the pad (its radius less the 0.25rem rim).
+  /* The end rows' corners, which are the pane's, concentric with the pad (its radius less the
+     0.25rem rim): an opaque row would paint square ones into the bezel's arc.
 
      overflow: hidden on the card would do this in one declaration and is refused: it
      would make the card a scroll container, which is the one thing a table's card must
@@ -1560,10 +1442,9 @@ const CARET_OVERRIDES = `
 
      PAINTED, not swapped. The number is the library's own node, so replacing its text
      would mean writing to the DOM on every repaint — the childList churn tables.ts is
-     built to avoid — and a ::before is spoken for on these cells by EXC-865's seam strip.
-     A background layer is neither. currentColor rather than a token of its own: the dot
-     stands exactly where a number stood and is the same mark, so it takes the same ink
-     the numbers around it do, hover and selection states included.
+     built to avoid. A background layer writes nothing. currentColor rather than a token
+     of its own: the dot stands exactly where a number stood and is the same mark, so it
+     takes the same ink the numbers around it do.
 
      ON THE NUMBER'S OWN BOX, which is the only thing that puts it under the numbers
      rather than merely near them. The library sizes every number to the widest one in
@@ -1577,8 +1458,7 @@ const CARET_OVERRIDES = `
 
      The glyphs are hidden with visibility rather than display, because the box is now
      what positions the dot and display would take it away — and with a ::before to carry
-     the paint, since visibility hides an element's background along with its text. That
-     pseudo is free here: the one EXC-865 spends is on the CELL, one level up.
+     the paint, since visibility hides an element's background along with its text.
 
      The cell is reached positionally because the gutter carries no per-line marker and
      adding one would cost a query per repaint. It is exact rather than a guess about the
@@ -1667,59 +1547,21 @@ const CARET_OVERRIDES = `
     max-width: var(--caret-read-max);
   }
 
-  /* EXC-788: a banded row — the focused-line cursor OR a pointer hover — ON a fenced code
-     line. The library mixes its hover and cursor bands into the plan's paper, which on light
-     palettes lands on the pane floor's own colour; here they step off the floor, as a table
-     row's do. A descendant combinator, so it reaches the rows inside a card. Placed after the
-     card rules so it beats the card's transparent fill on source order. Yields to the amber
-     selection; the +/- change tints never reach the pane (it is single-version only). */
-  [data-content] [data-line][data-code-line]:is([data-hovered], [data-caret-cursor]):not([data-selected-line]) {
-    background-color: color-mix(in lab, var(--table-floor), var(--ink) 7%);
-  }
-
-  /* EXC-664: the drag-to-comment selection reads as ONE continuous amber band
-     spanning the gutter and content columns, with a tighter corner than before
-     (--radius, down from --radius-lg). The amber is the library's per-cell
-     [data-selected-line] highlight; the view is a two-column grid (line-number
-     cells [data-column-number] in [data-gutter], content cells [data-line] in
-     [data-content]), and [data-content]'s padding-inline-start (above) opens a
-     seam between the columns. To make the band continuous, each selected content
-     line cell is pulled across that seam with a negative inline-start margin (the
-     shared --caret-seam), the inset re-added as padding so the text never moves;
-     the gutter column's per-row divider is dropped for selected rows so the two
-     halves join with no unfilled gap. Rounding hangs only off the band's OUTER
-     corners — the gutter's left (top + bottom) and the content's right; inner
-     corners stay square so the join is seamless. :not(~) selects a column's first
-     selected line (top), :not(:has(~)) its last (bottom). Everything is scoped to
-     the line cells ([data-column-number] / [data-line]), and the last-row detection
-     only counts trailing line cells — so an open composer's row (the
-     [data-gutter-buffer] / [data-line-annotation] pair the library also flags
-     selected) is excluded from the band: its fill is cleared so the surface shows
-     through, reading as a card over the background rather than as more band. Line
-     numbers are always shown, so the gutter never collapses and the content's left
-     corners never need rounding. */
-  /* Continuous row band across the seam (EXC-664 generalized). The pull that made
-     the drag-select amber band unbroken is shared by EVERY row that carries a
-     background band: the drag-select selection ([data-selected-line]), the pointer
-     hover grey ([data-hovered]), and the add/del change tint
-     ([data-line-type=change-*]). Without it each band stops at the content
-     column's inset and the surface-colored gutter divider, leaving a gap at the
-     "+" lane. Two moves per banded row: (1) pull the content line cell left across
-     the shared --caret-seam with a negative margin and re-add the inset as padding
-     so the line's background covers the seam while its text never moves; (2) clear
-     the gutter number column's 2px divider (painted in the surface color, so on a
-     tinted row it reads as a gap) — a transparent border lets the cell's own band
-     show through, joining the two halves. Rounding stays selection-only (below),
-     so change/hover bands read square and multi-row change blocks stay continuous.
-     The base [data-line] inline padding is 1ch; when a glyph lane is shown
+  /* One band across the seam, for a changed row's tint in the comparison. Without it each
+     band stops at the content column's inset and the surface-colored gutter divider, leaving a
+     gap at the "+" lane. The plan's hovered row takes the same pull, so the mouse stays on it
+     over the seam, on its way to the "+". Two moves per row: (1) pull the content line cell
+     left across the shared --caret-seam with a negative margin and re-add the inset as
+     padding, so the line's background covers the seam while its text never moves; (2) clear
+     the gutter number column's 2px divider (painted in the surface color, so on a tinted row
+     it reads as a gap) — a transparent border lets the cell's own band show through, joining
+     the two halves. The base [data-line] inline padding is 1ch; when a glyph lane is shown
      (classic or caret's "both" indicators) it is 2ch, handled by the override. */
   [data-content]
     > [data-line]:is(
-      [data-selected-line],
       [data-hovered],
       [data-line-type="change-addition"],
-      [data-line-type="change-deletion"],
-      [data-caret-cursor]
+      [data-line-type="change-deletion"]
     ) {
     margin-inline-start: calc(-1 * var(--caret-seam));
     padding-inline-start: calc(1ch + var(--caret-seam));
@@ -1727,7 +1569,6 @@ const CARET_OVERRIDES = `
   [data-indicators="classic"]
     [data-content]
     > [data-line]:is(
-      [data-selected-line],
       [data-hovered],
       [data-line-type="change-addition"],
       [data-line-type="change-deletion"]
@@ -1735,7 +1576,6 @@ const CARET_OVERRIDES = `
   :host([data-caret-indicators="both"])
     [data-content]
     > [data-line]:is(
-      [data-selected-line],
       [data-hovered],
       [data-line-type="change-addition"],
       [data-line-type="change-deletion"]
@@ -1744,74 +1584,11 @@ const CARET_OVERRIDES = `
   }
   [data-gutter]
     [data-column-number]:is(
-      [data-selected-line],
       [data-hovered],
       [data-line-type="change-addition"],
-      [data-line-type="change-deletion"],
-      [data-caret-cursor]
+      [data-line-type="change-deletion"]
     ) {
     border-right-color: transparent;
-  }
-
-  /* EXC-865: the same seam fill, for a row that lives inside a card of either kind.
-     The pull above is a direct-child rule and deliberately stays one — a code card is
-     an overflow-x: auto scroll container, so anything a row inside it painted outside
-     that padding box is clipped, and widening the pull to reach a table's rows would
-     move it into a state the code card's own rows cannot honour. So the strip is
-     painted from the GUTTER side instead, which nothing clips and which both card
-     kinds share: a ::before hung off the banded gutter
-     cell's inline-end edge, spanning the content column's seam plus the card's own
-     inset — exactly the gap between the two halves. background-color: inherit takes
-     the cell's own band, so one rule covers selection amber and the change tints
-     without naming any of them, and follows the library if it recolors. A hovered or
-     cursored row has no gutter half to carry (below).
-     ::before rather than ::after: the multi-line selection tick above owns ::after on
-     these same cells. Reached through the gutter card, which is display: contents and
-     so does not disturb matching.
-
-     The offset starts at the cell's BORDER box, not its padding box. An absolutely
-     positioned pseudo resolves 100% against the padding box, and a gutter cell carries
-     the library's 2px border-right, so 100% alone lands the strip two pixels early —
-     re-painting two pixels the cell's own background already covers (its border is
-     transparent on a banded row) and leaving two unpainted in the seam.
-
-     position: relative is set unconditionally rather than on the same state list: it
-     costs nothing on an unbanded cell, and two copies of a state list is a rule that
-     silently mispositions the strip the day someone extends one of them. */
-  [data-gutter] :is([data-table-card-gutter], [data-code-card-gutter]) > [data-column-number] {
-    position: relative;
-  }
-  [data-gutter]
-    :is([data-table-card-gutter], [data-code-card-gutter])
-    > [data-column-number]:is(
-      [data-selected-line],
-      [data-line-type="change-addition"],
-      [data-line-type="change-deletion"]
-    )::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    inset-inline-start: calc(100% + var(--caret-gutter-divider));
-    width: calc(var(--caret-seam) + var(--caret-card-inset));
-    background-color: inherit;
-    pointer-events: none;
-  }
-  /* A hovered or cursored row in a card bands in its pane alone. A gutter half would stand
-     apart from it across the seam, the card's margin and the bezel, so the number and the
-     hover "+" mark a hovered row and the bar a cursored one. The library's hover band is
-     undone inside its own --diffs-* chain, so a selected row keeps its amber; the cursor's
-     fill is caret's own, above. A drag keeps its gutter half and the strip, so the range
-     reads as one band. */
-  [data-gutter]
-    :is([data-table-card-gutter], [data-code-card-gutter])
-    > [data-column-number][data-hovered]:not([data-selected-line]) {
-    --diffs-computed-hovered-line-bg: var(--diffs-computed-editor-active-line-bg);
-  }
-  [data-gutter]
-    :is([data-table-card-gutter], [data-code-card-gutter])
-    > [data-column-number][data-caret-cursor]:not([data-selected-line]) {
-    background-color: var(--diffs-line-bg);
   }
 
   /* Combined markers — caret's "both" indicators (the library has no such mode).
@@ -1854,69 +1631,6 @@ const CARET_OVERRIDES = `
     content: "-";
     color: var(--diffs-deletion-base);
   }
-  /* The band's outer corners. Descendant rather than child (EXC-865): a carded row is
-     no longer a child of its column, and left on a child combinator a selection inside
-     a card drew square ends while every other selection rounded. Widening works
-     because the sibling logic is column-relative — inside a card the row's siblings ARE
-     the block's other rows, so :not(~) still finds that card's first selected row and
-     :not(:has(~)) its last. What widening cannot see is the band continuing PAST the
-     card, so the two overrides below take those corners back off: a card preceded by a
-     selected line is not where the band starts, and one followed by a selected line is
-     not where it ends. Both are scoped to line cells, so an open composer's row — which
-     the library also flags selected — never counts as the continuation. */
-  [data-gutter]
-    [data-column-number][data-selected-line]:not(
-      [data-selected-line] ~ [data-column-number][data-selected-line]
-    ) {
-    border-top-left-radius: var(--radius);
-  }
-  [data-content]
-    [data-line][data-selected-line]:not(
-      [data-selected-line] ~ [data-line][data-selected-line]
-    ) {
-    border-top-right-radius: var(--radius);
-  }
-  [data-gutter]
-    [data-column-number][data-selected-line]:not(:has(~ [data-column-number][data-selected-line])) {
-    border-bottom-left-radius: var(--radius);
-  }
-  [data-content]
-    [data-line][data-selected-line]:not(:has(~ [data-line][data-selected-line])) {
-    border-bottom-right-radius: var(--radius);
-  }
-  [data-gutter]
-    > [data-column-number][data-selected-line]
-    ~ :is([data-table-card-gutter], [data-code-card-gutter])
-    > [data-column-number][data-selected-line] {
-    border-top-left-radius: 0;
-  }
-  [data-content]
-    > [data-line][data-selected-line]
-    ~ :is([data-table-card], [data-code-card])
-    > [data-line][data-selected-line] {
-    border-top-right-radius: 0;
-  }
-  [data-gutter]
-    > :is([data-table-card-gutter], [data-code-card-gutter]):has(
-      ~ [data-column-number][data-selected-line]
-    )
-    > [data-column-number][data-selected-line] {
-    border-bottom-left-radius: 0;
-  }
-  [data-content]
-    > :is([data-table-card], [data-code-card]):has(~ [data-line][data-selected-line])
-    > [data-line][data-selected-line] {
-    border-bottom-right-radius: 0;
-  }
-  /* The composer/annotation row the library also flags selected is NOT part of the
-     band: clear its selection fill (both columns) so the surface background shows
-     through to the left of the composer card. Descendant since EXC-865 — a carded row's
-     comment sits inside the card, with its buffer inside the gutter mirror. */
-  [data-gutter] [data-gutter-buffer][data-selected-line],
-  [data-content] [data-line-annotation][data-selected-line] {
-    background-color: transparent;
-  }
-
   /* Match the annotation row's gutter to the plan surface (EXC-765). The library
      bases the annotation row's background on --diffs-bg-context — a step lighter
      than --diffs-bg — so the gutter strip to the left of a saved or draft comment
@@ -1984,13 +1698,7 @@ const CARET_OVERRIDES = `
      double-coat its cell. The reference shifts its neighbours, exactly as the inline chips
      above do. The radius sits on the resting rule because the shape is constant — only the
      fill moves. The swap is instant: the diff surface is motionless by design, so no
-     transition here. The icon sharpens from faint to full ink alongside it.
-
-     Unlike the bold, italic and code chips above, this one is NOT suppressed on a
-     selected row. Those are decoration, so dropping them lets a drag-selection read as
-     one flat band; this one is an affordance, and hiding it on selection would claim
-     the span stopped being clickable when it hasn't. A green pill inside the selection
-     band is the deliberate cost. */
+     transition here. The icon sharpens from faint to full ink alongside it. */
   [data-content] [data-file-ref] {
     cursor: pointer;
     padding: var(--chip-pad-block) var(--chip-pad-inline);
@@ -2017,10 +1725,7 @@ const CARET_OVERRIDES = `
      --chip-code on the tokens the pass marked data-md-cite rather than as an override of
      the layer variable. One declaration then reaches every rule that resolves the code
      tint — the token's own layer above and the nested one on the pseudo-element — with no
-     specificity to lose, which is what a citation inside a bold element needs. The second
-     declaration is the affordance's selection policy, unchanged from the standalone chip
-     below: the code member drops its tint on a drag-selected row, and a citation must not,
-     or the row would claim the path stopped being clickable.
+     specificity to lose, which is what a citation inside a bold element needs.
 
      What the reference's own box gives up is what would otherwise show as a seam inside
      that pill. Its inline padding, because the group is already padded at both ends and
@@ -2037,7 +1742,6 @@ const CARET_OVERRIDES = `
      carries no member at all — keeps the standalone chip this rule is carved out of. */
   [data-content] [data-line] [data-md-cite] {
     --chip-code: var(--chip-ref);
-    --md-code: var(--chip-ref);
     box-shadow: var(--chip-raised);
   }
   [data-content] [data-line] [data-file-ref][data-md~="code"] {
@@ -2084,7 +1788,7 @@ const CARET_OVERRIDES = `
      text it paints (not the document). A search hit is a marked region of the
      document, so the pair reads caret's content-highlight vocabulary: --mark-match, a
      step over the --mark a comment span wears, for every match, and the opaque
-     --mark-active for the current one, which hides any band under it. Each sets its own
+     --mark-active for the current one, both under the glass. Each sets its own
      text color, because a syntax or heading color can fall under 4.5:1 on the mark. Not
      the accent, which belongs to selection — a different job (EXC-905). */
   ::highlight(caret-search) {

@@ -1,21 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-// EXC-664: the drag-to-comment selection reads as ONE continuous amber band
-// spanning the [data-gutter] and [data-content] columns of the @pierre/diffs
-// two-column grid, rounded from caret's override sheet (CARET_OVERRIDES in
-// coreStyles.ts, adopted into every view's shadow root after the library core
-// sheet). [data-content]'s padding-inline-start opens a seam between the columns;
-// the band is made continuous by pulling each selected content cell across the
-// seam (a negative inline-start margin, with the inset re-added as padding so the
-// text never moves) and dropping the gutter column's per-row divider for selected
-// rows. The band therefore rounds only its OUTER corners — the gutter column's
-// left edge and the content column's right edge — with the --radius token rather
-// than the looser --radius-lg (EXC-645). The inner corners
-// where the columns join stay square so the band reads as one shape. Line numbers
-// are always shown (EXC-664), so the gutter never collapses and the content's
-// left corners never need rounding. This suite pins the contract structurally so
-// a drift fails the unit suite rather than only showing in the shadow DOM.
+// The override sheet (CARET_OVERRIDES in coreStyles.ts) is adopted into every view's shadow
+// root after the library's core sheet. This suite pins its rules structurally, so a drift fails
+// here rather than only showing in the shadow DOM.
 
 const coreStyles = await Bun.file(join(import.meta.dir, "coreStyles.ts")).text();
 const planPreview = await Bun.file(
@@ -103,13 +91,7 @@ function propsRule(member: string): string {
 
 const RADIUS = String.raw`var\(--radius\)`;
 
-describe("the drag-to-comment selection band (EXC-664)", () => {
-  test("rounds the selection block via the library's [data-selected-line] hook", () => {
-    // The amber selection is the only place [data-selected-line] is styled here;
-    // rounding must hang off it — there is no wrapper element to round.
-    expect(overrideDecls).toContain("[data-selected-line]");
-  });
-
+describe("banded rows (EXC-664)", () => {
   test("rounds with the tighter --radius token, never --radius-lg or a hardcoded px", () => {
     // Every corner-rounding declaration in the override uses var(--radius) — the
     // tighter corner is the whole point, so a drift to --radius-lg (or to a raw px)
@@ -141,44 +123,6 @@ describe("the drag-to-comment selection band (EXC-664)", () => {
     }
   });
 
-  // The band is one continuous rectangle, so only its OUTER corners round: the
-  // gutter column's left edge (top + bottom) and the content column's right edge.
-  // Each assertion is scoped to the band's own selected line cell ([data-column-
-  // number]/[data-line] + [data-selected-line]) so it pins the SELECTION band, not
-  // the separately-rounded fenced code-block panel (EXC-692) in the same sheet.
-  const OUTER = [
-    { column: "data-gutter", cell: "data-column-number", corner: "border-top-left-radius" },
-    { column: "data-gutter", cell: "data-column-number", corner: "border-bottom-left-radius" },
-    { column: "data-content", cell: "data-line", corner: "border-top-right-radius" },
-    { column: "data-content", cell: "data-line", corner: "border-bottom-right-radius" },
-  ] as const;
-  for (const { column, cell, corner } of OUTER) {
-    test(`rounds the ${column} column's ${corner} with var(--radius)`, () => {
-      const rule = new RegExp(
-        `\\[${column}\\][^{]*\\[${cell}\\]\\[data-selected-line\\][^{]*\\{[^}]*${corner}:\\s*${RADIUS}`,
-      );
-      expect(overrideDecls).toMatch(rule);
-    });
-  }
-
-  // The inner corners — where the two columns meet — stay square so the band
-  // reads as one shape, not two abutting rectangles. Scoped to the band's selected
-  // line cell so the code-block panel's own left-corner rounding does not count.
-  const INNER = [
-    { column: "data-gutter", cell: "data-column-number", corner: "border-top-right-radius" },
-    { column: "data-gutter", cell: "data-column-number", corner: "border-bottom-right-radius" },
-    { column: "data-content", cell: "data-line", corner: "border-top-left-radius" },
-    { column: "data-content", cell: "data-line", corner: "border-bottom-left-radius" },
-  ] as const;
-  for (const { column, cell, corner } of INNER) {
-    test(`leaves the ${column} column's ${corner} square (the seamless join)`, () => {
-      const rule = new RegExp(
-        `\\[${column}\\][^{]*\\[${cell}\\]\\[data-selected-line\\][^{]*\\{[^}]*${corner}`,
-      );
-      expect(overrideDecls).not.toMatch(rule);
-    });
-  }
-
   test("fills the gutter→content seam so every banded row is continuous", () => {
     // The seam width is named once and reused — the content inset, the pull
     // margin, and the re-inset padding all reference --caret-seam, so they cannot
@@ -186,11 +130,11 @@ describe("the drag-to-comment selection band (EXC-664)", () => {
     expect(overrideDecls).toMatch(/--caret-seam:\s*20px/);
     expect(overrideDecls).not.toMatch(/-20px/);
     expect(overrideDecls).toMatch(/padding-inline-start:\s*var\(--caret-seam\)/);
-    // The seam-fill pull is shared by every row that carries a background band —
-    // the drag-select selection, the pointer hover, and the add/del change rows —
-    // so each banded content code-line cell is pulled across the seam with a
-    // negative --caret-seam margin (the inset re-added as padding, text unmoved).
-    const BANDED = ["data-selected-line", "data-hovered", "change-addition", "change-deletion"];
+    // The seam-fill pull is shared by the comparison's add/del rows, whose tint it joins,
+    // and the plan's hovered row, which it keeps under the mouse on its way to the "+":
+    // each content line cell is pulled across the seam with a negative --caret-seam margin
+    // (the inset re-added as padding, text unmoved).
+    const BANDED = ["data-hovered", "change-addition", "change-deletion"];
     const pull = overrideDecls.match(
       /\[data-content\]\s*>\s*\[data-line\]:is\(([\s\S]*?)\)\s*\{([\s\S]*?)\}/,
     );
@@ -211,93 +155,6 @@ describe("the drag-to-comment selection band (EXC-664)", () => {
     expect(border).not.toBeNull();
     for (const state of BANDED) expect(border![1]).toContain(state);
     expect(border![2]).toMatch(/border-right-color:\s*transparent/);
-  });
-
-  test("marks non-pointer selected rows with a faded tick in the + lane", () => {
-    // During a drag range-select the library renders the "+" only on the pointer
-    // row ([data-hovered]); the rest of the range gets a faded ::after tick so the
-    // whole selection reads as one. Scoped to :not([data-hovered]) so it never
-    // doubles with the real button on the active row.
-    const marker = overrideDecls.match(
-      /\[data-column-number\]\[data-selected-line\]:not\(\[data-hovered\]\)::after\s*\{([\s\S]*?)\}/,
-    );
-    expect(marker).not.toBeNull();
-    expect(marker![1]).toMatch(/background-color:\s*var\(--accent\)/);
-    expect(marker![1]).toMatch(/opacity:/);
-  });
-
-  test("excludes the composer/annotation row from the band", () => {
-    // The band styling is scoped to the line cells — the gutter's
-    // [data-column-number] and the content's [data-line] — not every selected cell.
-    expect(overrideDecls).toMatch(/\[data-content\]\s*>\s*\[data-line\]\[data-selected-line\]/);
-    expect(overrideDecls).toMatch(
-      /\[data-gutter\]\s*>\s*\[data-column-number\]\[data-selected-line\]/,
-    );
-    // The annotation/composer row the library also marks selected has its fill
-    // cleared in both columns, so the surface shows through beside the composer
-    // card rather than reading as more band (EXC-664). Descendant since EXC-865 — a
-    // comment on a table line puts that row inside the table's card, and its buffer
-    // inside the gutter mirror.
-    expect(overrideDecls).toMatch(
-      /\[data-gutter\]\s+\[data-gutter-buffer\]\[data-selected-line\][^{]*\{[^}]*background-color:\s*transparent/,
-    );
-    expect(overrideDecls).toMatch(
-      /\[data-content\]\s+\[data-line-annotation\]\[data-selected-line\][^{]*\{[^}]*background-color:\s*transparent/,
-    );
-  });
-
-  // EXC-865: a carded row reads as a banded row. The library will not mark one at all
-  // (cardSelection.ts owns that), and two of the three things that then paint the band
-  // had to change shape to reach it — which is what these pin.
-  test("carries the band across the seam from the gutter side for a carded row", () => {
-    // A code card is an overflow-x: auto scroll container, so a row inside one cannot
-    // pull left across the seam — anything painted outside that box is clipped. The
-    // strip is painted from the gutter cell instead, which nothing clips and which
-    // BOTH card kinds share (EXC-864's table card is the second).
-    const extension = overrideDecls.match(
-      /\[data-gutter\]\s+:is\(\[data-table-card-gutter\],\s*\[data-code-card-gutter\]\)\s*>\s*\[data-column-number\]:is\([^)]*\)::before\s*\{([^}]*)\}/,
-    );
-    expect(extension).not.toBeNull();
-    // Its width is exactly the two insets it has to cover, both named rather than
-    // written as literals that could drift from the card's own margin.
-    expect(extension?.[1]).toMatch(
-      /width:\s*calc\(var\(--caret-seam\)\s*\+\s*var\(--caret-card-inset\)\)/,
-    );
-    // inherit rather than a named fill, so one rule covers selection and the change tints.
-    expect(extension?.[1]).toMatch(/background-color:\s*inherit/);
-    // Offset from the cell's BORDER box. 100% alone resolves against the padding box,
-    // which on a gutter cell is two pixels short of the card — the strip would leave a
-    // hairline in the very seam it exists to fill.
-    expect(extension?.[1]).toMatch(
-      /inset-inline-start:\s*calc\(100%\s*\+\s*var\(--caret-gutter-divider\)\)/,
-    );
-    // And the card's own inset reads the same token, so the two cannot drift.
-    expect(overrideDecls).toMatch(
-      /\[data-content\]\s*>\s*\[data-code-card\]\s*\{[^}]*margin-inline:\s*var\(--caret-card-inset\)/,
-    );
-  });
-
-  test("takes a rounded end back off where the band continues past a card", () => {
-    // Widened to descendant, the sibling logic rounds a card's first and last selected
-    // rows — right for a selection wholly inside one, wrong for one that runs past it.
-    for (const corner of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
-      const column = corner.endsWith("left") ? "gutter" : "content";
-      const card = corner.endsWith("left")
-        ? String.raw`\[data-code-card-gutter\]`
-        : String.raw`\[data-code-card\]`;
-      const override = new RegExp(
-        String.raw`\[data-${column}\][^{}]*${card}[^{}]*\{[^}]*border-${corner}-radius:\s*0`,
-      );
-      expect(overrideDecls).toMatch(override);
-      // The override ties with the widened rule on specificity and wins on source order
-      // alone, so the order is the contract: reversed, the square-ends bug comes back
-      // with every assertion above still green.
-      const widened = new RegExp(
-        String.raw`\[data-${column}\]\s*\n?\s*\[data-(?:column-number|line)\]\[data-selected-line\][^{}]*\{[^}]*border-${corner}-radius:\s*var\(--radius\)`,
-      );
-      expect(overrideDecls.search(widened)).toBeGreaterThan(-1);
-      expect(overrideDecls.search(override)).toBeGreaterThan(overrideDecls.search(widened));
-    }
   });
 });
 
@@ -326,14 +183,14 @@ describe('the combined "both" indicators overlay', () => {
 describe("a fenced block's rows outside their card (EXC-692)", () => {
   test("fills an uncarded code row with the pane's floor", () => {
     expect(overrideDecls).toMatch(
-      /\[data-content\]\s*>\s*\[data-line\]\[data-code-line\]:not\(\[data-selected-line\]\)\s*\{[^}]*background-color:\s*var\(--table-floor\)/,
+      /\[data-content\]\s*>\s*\[data-line\]\[data-code-line\]\s*\{[^}]*background-color:\s*var\(--table-floor\)/,
     );
   });
 
   test("insets and caps an uncarded row where its card will sit", () => {
     const body =
       overrideDecls.match(
-        /\[data-line\]\[data-code-line\]:not\(\[data-selected-line\]\)\s*\{[^}]*\}/,
+        /\[data-content\]\s*>\s*\[data-line\]\[data-code-line\]\s*\{[^}]*margin-inline-start[^}]*\}/,
       )?.[0] ?? "";
     expect(body).toContain("margin-inline-start:");
     expect(body).toContain("margin-inline-end:");
@@ -342,28 +199,14 @@ describe("a fenced block's rows outside their card (EXC-692)", () => {
     expect(body).toMatch(/padding-inline-start:\s*2ch\b/);
   });
 
-  test("stops every code row inflating the track, without capping the selected one", () => {
+  test("stops a code row inflating the track", () => {
     // EXC-1228: a code row that stretches the content column's track widens the whole plan
-    // surface. Unselected rows are held by the reading cap; a selected row is size-contained
-    // instead, so its amber band keeps its full-bleed box. Both halves are asserted so a
-    // later tidy-up cannot collapse them into one rule and silently take the band with it.
-    const selected =
-      overrideDecls.match(
-        /\[data-content\]\s*>\s*\[data-line\]\[data-code-line\]\[data-selected-line\]\s*\{[^}]*\}/,
-      )?.[0] ?? "";
-    expect(selected).toMatch(/contain:\s*inline-size/);
-    expect(selected).not.toContain("max-width");
-    const guarded =
-      overrideDecls.match(
-        /\[data-line\]\[data-code-line\]:not\(\[data-selected-line\]\)\s*\{[^}]*\}/,
-      )?.[0] ?? "";
-    expect(guarded).toMatch(/max-width:\s*var\(--caret-read-max\)/);
-    // The clip stays shared: both states leave the text wider than its box.
-    const shared =
-      overrideDecls.match(
-        /\[data-content\]\s*>\s*\[data-line\]\[data-code-line\]\s*\{[^}]*\}/,
-      )?.[0] ?? "";
-    expect(shared).toMatch(/overflow-x:\s*clip/);
+    // surface. The reading cap holds it, and the clip keeps the longer text off the surface.
+    const rules = overrideDecls.match(
+      /\[data-content\]\s*>\s*\[data-line\]\[data-code-line\]\s*\{[^}]*\}/g,
+    );
+    expect(rules?.some((rule) => /max-width:\s*var\(--caret-read-max\)/.test(rule))).toBe(true);
+    expect(rules?.some((rule) => /overflow-x:\s*clip/.test(rule))).toBe(true);
   });
 
   test("gives an uncarded block's end rows the card's whole height, so re-carding moves nothing", () => {
@@ -402,28 +245,6 @@ describe("a fenced block's rows outside their card (EXC-692)", () => {
     expect(langRule).toContain("position: relative");
     expect(langRule).toMatch(/top:\s*-0?\.\d+em/); // negative → up
   });
-
-  test("yields a selected code line to the amber band (every fill rule guards on selection)", () => {
-    // CARET_OVERRIDES is adopted after the core sheet, so a background fill on a code row
-    // would win over the library's amber selection highlight unless it yields. Every rule that
-    // fills a code row — the per-row panel fill and the card's cleared library fill — must
-    // carry :not([data-selected-line]); layout-only rules (padding, radius) need not, so the
-    // check is scoped to rules that set a background-color.
-    const codeRowFillRules = (
-      overrideDecls.match(/\[data-code-(?:line|start|end)\][^{]*\{[^}]*\}/g) ?? []
-    ).filter((rule) => /background-color:/.test(rule));
-    expect(codeRowFillRules.length).toBeGreaterThan(0);
-    for (const rule of codeRowFillRules) {
-      expect(rule).toContain(":not([data-selected-line])");
-    }
-  });
-
-  test("declares the code-block rules before the selection band", () => {
-    const codeIdx = overrideDecls.indexOf("[data-code-line]");
-    const bandIdx = overrideDecls.indexOf("[data-line][data-selected-line]");
-    expect(codeIdx).toBeGreaterThan(-1);
-    expect(bandIdx).toBeGreaterThan(codeIdx);
-  });
 });
 
 // EXC-867: the inline emphasis chips, the first prose members of the EXC-855 chip family.
@@ -438,7 +259,7 @@ describe("the inline emphasis chips (EXC-867)", () => {
   const endRule =
     overrideDecls.match(/\[data-content\][^{}]*\[data-md-end\]\s*\{[^}]*\}/)?.[0] ?? "";
 
-  test("declares the weight and slant itself, ungated by selection", () => {
+  test("declares the weight and slant itself", () => {
     // @pierre/diffs carries shiki's font style into the DOM as a custom property and then
     // consumes it with font-weight: light-dark(…), which is invalid — light-dark() is
     // defined over <color> only — so the library renders every token at one weight. caret
@@ -447,9 +268,6 @@ describe("the inline emphasis chips (EXC-867)", () => {
     const slant = propsRule("italic");
     expect(weight).toMatch(/font-weight:\s*bold/);
     expect(slant).toMatch(/font-style:\s*italic/);
-    // Weight and slant are what the text IS, so unlike the tint they survive selection.
-    expect(weight).not.toMatch(/:not\(\[data-selected-line\]\)/);
-    expect(slant).not.toMatch(/:not\(\[data-selected-line\]\)/);
   });
 
   // A theme's font rule for a member reads a --markdown-* property that is usually unset,
@@ -532,30 +350,10 @@ describe("the inline emphasis chips (EXC-867)", () => {
       expect(rule).not.toMatch(/margin/);
     }
   });
-
-  test("drops the decoration tints on a selected row so a drag reads as one flat band", () => {
-    // The guard rides each member's own tint VARIABLE rather than the shared fill rule,
-    // because the members disagree about it: the link chip (EXC-859) keeps its tint through
-    // a selection. background-image is one property, so a second unguarded rule would
-    // replace the whole stack rather than add a layer to it — an unset variable falling
-    // back to transparent is what lets one stack carry two policies.
-    expect(tintRule("bold")).toMatch(/:not\(\[data-selected-line\]\)/);
-    expect(tintRule("italic")).toMatch(/:not\(\[data-selected-line\]\)/);
-    // Code sides with them (EXC-868): it marks a span rather than offering an action.
-    expect(tintRule("code")).toMatch(/:not\(\[data-selected-line\]\)/);
-    expect(fillRule).not.toMatch(/:not\(\[data-selected-line\]\)/);
-  });
 });
 
 // EXC-859: the link chip, the family's fifth member. The view collapses every safe
 // [label](target) to its bare label, and the chip is what marks that label as link syntax.
-// It takes the reference chip's side of the family's selection split: the decoration chips
-// drop on a drag-selected row so the band reads flat, while the reference chip stays lit
-// because an affordance's chip is not decoration to be tidied away — and a link chip
-// vanishing beside a reference chip on the same selected row would read as a glitch.
-// The link's ink and underline are ungated for a different reason again: like bold's
-// weight, they are what the text IS. What only a real browser can say is that the cascade
-// actually resolves that way, which is diff-surface e2e's half (links.e2e.ts).
 describe("the link chip (EXC-859)", () => {
   const inkRule = propsRule("link");
   const linkTint = tintRule("link");
@@ -596,16 +394,6 @@ describe("the link chip (EXC-859)", () => {
     expect(linkTint).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 
-  test("carries no selection guard, so the chip survives a drag-select intact", () => {
-    // The radius rules are ungated alongside the tint, and that costs the other members
-    // nothing: a bold or italic token on a selected row has no tint at all, and the amber
-    // band is painted on the ROW rather than the token, so there is no background for a
-    // radius to clip. Gated, the link chip would read as a square block inside the band.
-    for (const rule of [inkRule, linkTint, startRule, endRule]) {
-      expect(rule).not.toMatch(/:not\(\[data-selected-line\]\)/);
-    }
-  });
-
   test("shifts no column: the chip carries no padding or margin at all", () => {
     // Same constraint the emphasis chips carry, for the same reason — rows render
     // white-space: pre, so inline padding moves every glyph after the chip and vim
@@ -625,8 +413,7 @@ describe("the link chip (EXC-859)", () => {
 // is all this suite has to pin, plus the one call the ticket had to make: that the tint is
 // the family's derived --chip-code rather than a second value corrected for the surface.
 // The geometry the code member rides is shared with bold and italic, so the "shifts no
-// column" and "drops the chip on a selected row" pins above already cover it and are not
-// repeated here.
+// column" pin above already covers it and is not repeated here.
 describe("the inline-code chip (EXC-868)", () => {
   const fillRule = rulesFor(String.raw`\[data-md\]`)[0] ?? "";
   const nestedRef = rulesFor(String.raw`\[data-file-ref\]\[data-md~="code"\]`)[0] ?? "";
@@ -682,11 +469,6 @@ describe("the inline-code chip (EXC-868)", () => {
     // for the token and once for a nested member (on the pseudo-element), and both resolve
     // var(--chip-code) — so rebinding the token reaches both with no specificity to lose.
     expect(cite).not.toMatch(/--md-code:\s*var\(--chip-code\)/);
-    // The affordance's selection policy, unchanged from the standalone chip: the code
-    // member drops its tint on a drag-selected row and a citation must not, or the row
-    // claims the path stopped being clickable.
-    expect(cite).toMatch(/--md-code:\s*var\(--chip-ref\)/);
-    expect(cite).not.toMatch(/:not\(\[data-selected-line\]\)/);
     // Hover is still the reference's own, since the path is the only pressable part.
     expect(rulesFor(String.raw`\[data-file-ref\]\[data-md~="code"\]:hover`)[0] ?? "").toMatch(
       /background-color:\s*var\(--accent-wash\)/,
@@ -775,8 +557,7 @@ describe("the nested chip's own corners", () => {
     // token's text — a positioned descendant paints ABOVE inline content by default, which
     // would wash the very glyphs it is meant to sit behind. z-index: 0 on the token makes
     // it a stacking context so that -1 stays INSIDE it; without that the pseudo would sink
-    // past the row and disappear under the hover and selection bands, which are backgrounds
-    // on the row.
+    // past the row and disappear under the row's own background.
     expect(nestFill).toMatch(/z-index:\s*-1/);
     expect(nestBox).toMatch(/position:\s*relative/);
     expect(nestBox).toMatch(/z-index:\s*0/);
@@ -821,17 +602,6 @@ describe("the nested chip's own corners", () => {
     // Consumed, never redefined: the recipe (EXC-858) derives all five tints for every
     // palette, so a literal at this level would be one more, unreviewed palette.
     expect(nestFill).not.toMatch(/#[0-9a-fA-F]{3,8}\b|color-mix/);
-  });
-
-  test("carries the family's selection split one level down", () => {
-    // The nested tint takes the same side its own member takes on the token: bold, italic
-    // and code are decoration and drop on a drag-selected row so the band reads as one flat
-    // shape, and the link chip is an affordance that keeps its tint. A nested member that
-    // survived a selection its own outer pill dropped would read as a stray block.
-    for (const member of ["bold", "italic", "code"]) {
-      expect(nestTint(member)).toMatch(/:not\(\[data-selected-line\]\)/);
-    }
-    expect(nestTint("link")).not.toMatch(/:not\(\[data-selected-line\]\)/);
   });
 
   test("leaves a table cell's nested member on the token", () => {
@@ -945,7 +715,7 @@ describe("the list markers (EXC-861)", () => {
     // the bullet is the construct that shows both at once. The dash it draws over is
     // transparent, so the dot is the only thing left saying "list item here" — WCAG
     // 1.4.11's 3:1 floor binds it, on the surface it really renders on. --ink-faint
-    // misses it on the banded diff body in the lightest palettes
+    // misses it on the diff body in the lightest palettes
     // (docs/agents/svelte-rules.md § CSS-token discipline); theme.test.ts owns the numbers
     // and reds naming the palette. This pins only that the sheet spends what they chose,
     // and that the drawn glyph and the surviving marker genuinely differ — one shared ink
@@ -1047,11 +817,11 @@ describe("the task-list checkbox (EXC-860)", () => {
   test("spends one step above the faint marker ink, which the floor requires", () => {
     // Not the --ink-faint the structural markers spend. A checkbox reports STATE, so WCAG
     // 1.4.11's 3:1 floor for a non-text indicator binds it — and on the surface it
-    // renders on (--paper-sunk and the row's ink bands, not the --paper / --paper-raised
-    // the ramp test measures) --ink-faint falls under that floor in the lightest
-    // palettes. The pocket's floor sits a step off the paper and cannot carry the box on
-    // its own, so its contact edge does. theme.test.ts pins the ink chosen here against
-    // every palette on that surface; this only holds the sheet to the same token.
+    // renders on (--paper-sunk, not the --paper / --paper-raised the ramp test measures)
+    // --ink-faint falls under that floor in the lightest palettes. The pocket's floor sits
+    // a step off the paper and cannot carry the box on its own, so its contact edge does.
+    // theme.test.ts pins the ink chosen here against every palette on that surface; this
+    // only holds the sheet to the same token.
     expect(pocketRule).toMatch(/inset 0 0 0 1px var\(--ink-soft\)/);
     for (const rule of drawn) {
       expect(rule).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
@@ -1173,7 +943,7 @@ describe("the fenced code-block card (EXC-729)", () => {
 
   test("sizes the scroll content to the widest line but never narrower than the pane", () => {
     // max-content lets the content grow to the longest line (the scroll range), and the 100%
-    // floor stretches a fitting block's rows across the pane, so a band runs edge to edge.
+    // floor stretches a fitting block's rows across the pane.
     // The max-width holds the visible card to its reading width so it scrolls WITHIN it.
     expect(cardBody).toMatch(/grid-auto-columns:\s*minmax\(100%,\s*max-content\)/);
     expect(cardBody).toContain("max-width:");
@@ -1210,23 +980,13 @@ describe("the fenced code-block card (EXC-729)", () => {
     );
   });
 
-  test("bands a hovered or cursored code row off the pane's floor", () => {
-    const band = overrideDecls.match(
-      /\[data-content\]\s+\[data-line\]\[data-code-line\]:is\(\[data-hovered\], \[data-caret-cursor\]\):not\(\[data-selected-line\]\)\s*\{([^}]*)\}/,
-    );
-    expect(band?.[1]).toMatch(
-      /background-color:\s*color-mix\(in lab, var\(--table-floor\), var\(--ink\) 7%\)/,
-    );
-  });
-
   test("sets the gutter's end cells clear of the bezel and the lane, as the rows are", () => {
     // The card's border and a scrolling card's bar land in its end row tracks, outside its
     // first and last rows, and the gutter mirror is display: contents — so the cells beside
-    // those rows spend the same space as margin, keeping each number on its line and each
-    // band as tall on the gutter side as on the code. The bar's margin also holds its lane
-    // open: Chromium leaves a subgrid's auto scrollbar out of tracks it has already sized.
-    // The first cell takes the first row's air as padding; the hover "+" hangs from the
-    // padding edge, so it steps down with it.
+    // those rows spend the same space as margin, keeping each number on its line. The bar's
+    // margin also holds its lane open: Chromium leaves a subgrid's auto scrollbar out of
+    // tracks it has already sized. The first cell takes the first row's air as padding; the
+    // hover "+" hangs from the padding edge, so it steps down with it.
     const lead = overrideDecls.match(
       /\[data-content\]\s*>\s*\[data-code-card\]\s*>\s*\[data-line\]\[data-code-start\]\s*\{[^}]*padding-block-start:\s*([^;]+);/,
     )?.[1];
@@ -1585,7 +1345,7 @@ describe("the preview's copies of the link, code and reference chips (EXC-2021)"
     expect(after["box-shadow"]).toBe("var(--nest-depth, none)");
   });
 
-  test("a backticked reference is raised end to end, as the preview's, even on a selected row", () => {
+  test("a backticked reference is raised end to end, as the preview's", () => {
     const cite = sourceRule("[data-line] [data-md-cite]");
     expect(cite["box-shadow"]).toBe(previewRule("code:has(> [data-file-ref])")["box-shadow"]);
     const stampedCode = rulesFor(String.raw`\[data-md~="code"\][^{]*`).find((r) =>
@@ -1783,13 +1543,13 @@ test("spends no --rule token anywhere on the diff body", () => {
   // The sheet-wide half of the same finding, and the reason it is one assertion rather
   // than a note: --rule and --rule-strong draw hairlines on the CHROME surfaces, where
   // they are 10% and 16% ink over --paper / --paper-raised and read correctly. The diff
-  // body is --paper-sunk plus 2-8% ink row bands, and over that ground they barely clear
-  // the 1.05 threshold (docs/agents/svelte-rules.md § CSS-token discipline) — a line that
-  // is in the DOM and not on the screen. Every mark this epic draws there spends the ink
-  // ramp instead. Scanned over the declarations, so the prose above (and this comment)
-  // can keep naming the tokens. A card that floats on the body is the one exception: its
-  // ring is the float's own, which the table card spends through --float-surface-low and
-  // the code card spells out beside its rim strip.
+  // body is --paper-sunk, and over that ground they barely clear the 1.05 threshold
+  // (docs/agents/svelte-rules.md § CSS-token discipline) — a line that is in the DOM and
+  // not on the screen. Every mark this epic draws there spends the ink ramp instead.
+  // Scanned over the declarations, so the prose above (and this comment) can keep naming
+  // the tokens. A card that floats on the body is the one exception: its ring is the
+  // float's own, which the table card spends through --float-surface-low and the code card
+  // spells out beside its rim strip.
   expect(overrideDecls.replace("0 0 0 1px var(--rule),", "")).not.toContain("--rule");
 });
 
@@ -1825,9 +1585,9 @@ describe("blockquote level bars (EXC-863)", () => {
     // ramp already offers rather than minting one or borrowing a chip's. WHICH one is
     // EXC-871's epic-wide rule: the `>` above it is transparent, so the bars are the only
     // thing carrying "quoted, and this deep", which puts them under WCAG 1.4.11's 3:1 floor
-    // on the banded diff body. theme.test.ts measures that floor on every palette and reds
-    // on --ink-faint; this pins
-    // the declaration, including that it did not stay on the faint ink EXC-863 shipped.
+    // on the diff body. theme.test.ts measures that floor on every palette and reds on
+    // --ink-faint; this pins the declaration, including that it did not stay on the faint
+    // ink EXC-863 shipped.
     expect(barRule).toMatch(/background-color:\s*var\(--ink-soft\)/);
     expect(barRule).not.toContain("--ink-faint");
     expect(barRule).not.toContain("--chip-");
@@ -1846,9 +1606,7 @@ describe("blockquote level bars (EXC-863)", () => {
   });
 
   test("subdues the row's tokens rather than the row", () => {
-    // The amber selection band and the hover band are background-colors on
-    // [data-line] itself, so fading the ROW would fade them too and a selected
-    // quoted row would read differently from a selected unquoted one.
+    // Fading the row would fade its marker's bar with the text.
     expect(subdueRule).toMatch(/\[data-line\]\[data-quote-depth\]\s*>/);
   });
 
@@ -1890,10 +1648,9 @@ describe("thematic breaks (EXC-862)", () => {
   });
 
   test("measures that width against a box the seam pull cannot move", () => {
-    // The seam-fill group pulls a hovered, cursored or selected row 20px left and re-adds
-    // the inset as padding, so a percentage of the PADDING box (the default origin) would
-    // lengthen the divider by 20px for as long as the row is banded. The content box is
-    // invariant under that pull.
+    // The seam-fill group pulls a hovered row 20px left and re-adds the inset as padding, so
+    // a percentage of the PADDING box (the default origin) would lengthen the divider by
+    // 20px for as long as the row is hovered. The content box is invariant under that pull.
     expect(ruleRule).toMatch(/background-origin:\s*content-box/);
   });
 
@@ -1939,7 +1696,7 @@ describe("tables (EXC-864)", () => {
     overrideDecls.match(
       /\[data-content\]\s*>\s*\[data-table-card\]\s*>\s*\[data-line\]\s*\{[^}]*\}/,
     )?.[0] ?? "";
-  // The scoop: every child below the rail takes the floor unless it carries a band.
+  // The scoop: every child below the rail takes the floor.
   const paneRules = rulesFor(
     String.raw`>\s*\[data-table-card\]\s*>\s*:not\(\s*\[data-table-head\],\s*\[data-table-rule\][^{}]*\)`,
   );
@@ -2110,30 +1867,11 @@ describe("tables (EXC-864)", () => {
     },
   );
 
-  test("sets the rows below the rail on the pane's floor, banded rows excepted", () => {
-    // @pierre/diffs paints every row its own opaque --diffs-bg. A hovered, cursored or
-    // drag-selected row keeps the band it paints; shorten this list and the band goes.
+  test("sets the rows below the rail on the pane's floor", () => {
+    // @pierre/diffs paints every row its own opaque --diffs-bg.
     expect(floorRule).toMatch(/background-color:\s*var\(--table-floor\)/);
-    for (const state of ["[data-selected-line]", "[data-hovered]", "[data-caret-cursor]"]) {
-      expect(floorRule).toContain(state);
-      expect(railRule).toContain(state);
-    }
     // The header and the delimiter row show the bezel.
     expect(railRule).toMatch(/background-color:\s*transparent/);
-  });
-
-  test("bands a hovered or cursored pane row off the pane's own floor", () => {
-    // The library mixes its hover band into the plan's paper, which on light palettes
-    // lands on the pane floor's own colour and vanishes.
-    const band = rulesFor(
-      String.raw`>\s*\[data-table-card\]\s*>\s*\[data-line\]:is\(\[data-hovered\],\s*\[data-caret-cursor\]\)[^{}]*`,
-    )[0];
-    expect(band).toMatch(
-      /background-color:\s*color-mix\(in lab, var\(--table-floor\), var\(--ink\) \d+%\)/,
-    );
-    expect(band).toMatch(
-      /:not\(\s*\[data-table-head\],\s*\[data-table-rule\],\s*\[data-selected-line\]\s*\)/,
-    );
   });
 
   test("paints the scoop on its rows: a shade under the rail and a lit lip at the foot", () => {
@@ -2247,11 +1985,9 @@ describe("tables (EXC-864)", () => {
   });
 
   test("rounds the end rows so they stop painting over the card's corners", () => {
-    // The rule survives the frame it was written for. A BANDED end row is still opaque —
-    // the transparent rule above steps aside for it — so a selected or cursored first row
-    // paints its square corners straight over the card's own arc and the panel reads as a
-    // rounded rectangle with a bite out of the corner. The same radius, so the row's edge
-    // follows the card's rather than crossing it.
+    // An opaque end row with square corners paints straight over the card's own arc, and the
+    // panel reads as a rounded rectangle with a bite out of the corner. The same radius, so
+    // the row's edge follows the card's rather than crossing it.
     const nested = String.raw`calc\(var\(--pad-radius\) - 0\.25rem\)`;
     expect(headRow).toMatch(new RegExp(`border-top-left-radius:\\s*${nested}`));
     expect(headRow).toMatch(new RegExp(`border-top-right-radius:\\s*${nested}`));
@@ -2329,8 +2065,7 @@ describe("tables (EXC-864)", () => {
     expect(numberRule).toMatch(/vertical-align:\s*top/);
     // Painted, not swapped. Replacing the number's TEXT would be a DOM write on every
     // repaint — the childList churn tables.ts exists to avoid. The paint needs a pseudo
-    // of its own because visibility takes an element's background along with its text;
-    // this one is free, where the ::before EXC-865 spends is on the CELL a level up.
+    // of its own because visibility takes an element's background along with its text.
     expect(dotRule).toMatch(/visibility:\s*visible/);
     expect(dotRule).toMatch(/background-image:\s*radial-gradient\(/);
     expect(dotRule).toMatch(/inset:\s*0/);

@@ -59,12 +59,16 @@ export interface CurrentLineHost {
 
 /** The line as it is to be drawn. */
 export interface DrawnLine {
+  /** Where its middle lies in the plan. */
+  y: number;
   /** How far its middle stands from the reading position. */
   offset: number;
   height: number;
   /** Under a held finger it keeps up with the selection. */
   held: boolean;
-  selection: { top: number; height: number; count: number } | null;
+  /** How many lines are selected, and how far they reach up or down from its middle, 0 on the
+   * side it ends. */
+  selection: { up: number; down: number; count: number } | null;
 }
 
 /** A new layout's reading positions, the plan's height on screen, and how tall its content has
@@ -196,6 +200,7 @@ export function createCurrentLine(
     if (lines === null) return;
     const tall = line ? line.bottom - line.top : lines.lineHeight;
     view.draw({
+      y,
       offset: y - readingLineAt(host.scroller.scrollTop, page),
       height: tall,
       held: holding,
@@ -203,13 +208,15 @@ export function createCurrentLine(
     });
   }
 
-  /** The selection's extent, its end being the line, `tall` px high. */
+  /** The selection that ends on the line, `tall` px high. */
   function selectionTo(tall: number): DrawnLine["selection"] {
     const end = anchorLine && lines?.at(y);
     if (!lines || !anchorLine || !end) return null;
-    const top = Math.min(anchorLine.top, y - tall / 2);
-    const bottom = Math.max(anchorLine.bottom, y + tall / 2);
-    return { top, height: bottom - top, count: lines.count(anchorLine, end) };
+    return {
+      up: anchorLine.top < y - tall / 2 ? y - anchorLine.top : 0,
+      down: anchorLine.bottom > y + tall / 2 ? anchorLine.bottom - y : 0,
+      count: lines.count(anchorLine, end),
+    };
   }
 
   function scrollTo(top: number): void {

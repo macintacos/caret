@@ -1,24 +1,21 @@
 // The keyboard cursor's markers, and the keystrokes that drive it: SourceView tags the
-// focused row's content cell data-caret-cursor (EXC-788, EXC-790); the preview draws a
-// band carrying the cursor's source line.
+// focused row's content cell data-caret-cursor (EXC-788, EXC-790), and either view draws an
+// ink bar carrying the cursor's source line.
 
 import type { Page } from "@playwright/test";
 
 import { expect } from "@test/e2e/support/fixtures.ts";
-import { PLAN_SURFACE } from "@test/e2e/support/source-view.ts";
+import { INK_BAR } from "@test/e2e/support/glass.ts";
 
 /** The cursor marker's content cell. Playwright's CSS engine pierces the library's
  * open shadow root, so a plain descendant selector reaches it. */
 export const cursor = (page: Page) =>
   page.locator(".diffview [data-content] [data-line][data-caret-cursor]");
 
-/** The preview's cursor band, an overlay sibling of `.plan-preview` carrying the
- * cursor's source line as data-line. */
-export const PREVIEW_BAND = `${PLAN_SURFACE} [data-caret-preview-cursor]`;
+/** The bar on the cursor's line, whose first source line it carries as data-line. */
+export const previewCursor = (page: Page) => page.locator(INK_BAR);
 
-export const previewCursor = (page: Page) => page.locator(PREVIEW_BAND);
-
-/** The library's amber selection band, one content cell per selected line. */
+/** The selected lines' content cells, which the library marks. */
 export const selectedLines = (page: Page) =>
   page.locator(".diffview [data-content] [data-line][data-selected-line]");
 

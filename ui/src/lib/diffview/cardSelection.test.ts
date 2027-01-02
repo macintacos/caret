@@ -9,9 +9,9 @@ import { TABLE_CARD_ATTR, TABLE_GUTTER_CARD_ATTR } from "$lib/diffview/tables.ts
 // paintCardSelection re-applies the library's own [data-selected-line] marks to the
 // rows a card hides from it. @pierre/diffs' renderSelection walks [data-content]'s
 // DIRECT children and skips anything with no line index, so a card is skipped whole
-// and every row inside it goes unbanded (EXC-865). What is asserted here is the
-// attribute vocabulary and the write discipline; that the band then PAINTS is
-// layout, and lives in test/e2e/diff-surface.e2e.ts.
+// and every row inside it goes unmarked (EXC-865). What is asserted here is the
+// attribute vocabulary and the write discipline; that a real drag marks the rows
+// lives in test/e2e/diff-surface.e2e.ts.
 
 /** The library's grid for `total` lines, with `carded` (1-based, inclusive) moved into
  * a card and mirrored into the gutter — the shape codeBlockScroll.ts leaves behind,
@@ -53,13 +53,13 @@ function selected(root: HTMLElement): string[] {
   });
 }
 
-test("bands every carded row of a range that lies wholly inside a card", () => {
+test("marks every carded row of a range that lies wholly inside a card", () => {
   const root = build(8, { start: 3, end: 7 });
   paintCardSelection(root, { start: 4, end: 6 });
   expect(selected(root)).toEqual(["4=first", "5=", "6=last", "4=first", "5=", "6=last"]);
 });
 
-test("bands a table's card too — a card is a card whatever wrapped it", () => {
+test("marks the rows in a table's card too — a card is a card whatever wrapped it", () => {
   // tables.ts cards a table unconditionally, so its rows are hidden from
   // renderSelection exactly as an overflowing fenced block's are.
   const root = build(8, { start: 3, end: 7 }, [TABLE_CARD_ATTR, TABLE_GUTTER_CARD_ATTR]);
@@ -67,21 +67,21 @@ test("bands a table's card too — a card is a card whatever wrapped it", () => 
   expect(selected(root)).toEqual(["4=first", "5=", "6=last", "4=first", "5=", "6=last"]);
 });
 
-test("bands a single carded row as the whole band", () => {
+test("marks a single carded row as the whole selection", () => {
   const root = build(8, { start: 3, end: 7 });
   paintCardSelection(root, { start: 5, end: 5 });
   expect(selected(root)).toEqual(["5=single", "5=single"]);
 });
 
-test("bands only the carded part of a range that starts outside the card", () => {
-  // The library already banded lines 1-2 itself; this pass owns the card's share and
+test("marks only the carded part of a range that starts outside the card", () => {
+  // The library already marked lines 1-2 itself; this pass owns the card's share and
   // must not claim the range's first row, which is not in the card.
   const root = build(8, { start: 3, end: 7 });
   paintCardSelection(root, { start: 1, end: 4 });
   expect(selected(root)).toEqual(["3=", "4=last", "3=", "4=last"]);
 });
 
-test("bands only the carded part of a range that ends outside the card", () => {
+test("marks only the carded part of a range that ends outside the card", () => {
   const root = build(8, { start: 3, end: 7 });
   paintCardSelection(root, { start: 6, end: 8 });
   expect(selected(root)).toEqual(["6=first", "7=", "6=first", "7="]);
@@ -101,10 +101,10 @@ test("clears every carded row on a null range", () => {
   expect(selected(root)).toEqual([]);
 });
 
-test("hands the band's trailing end to an open comment's own row", () => {
+test("hands the selection's trailing mark to an open comment's own row", () => {
   // The library's own adjustment (InteractionManager.renderSelection): the annotation
-  // row that follows a banded row takes the trailing marker so the band's rounded end
-  // lands on the card rather than mid-thread. Mirrored here because the annotation row
+  // row that follows a marked row takes the trailing marker so the selection ends
+  // on the card rather than mid-thread. Mirrored here because the annotation row
   // now sits inside the card too — including the asymmetry, where only the CONTENT row
   // is demoted to "first" and its gutter cell keeps "single".
   const root = build(8, { start: 3, end: 7 });
@@ -136,7 +136,7 @@ test("writes nothing when the marks are already right", () => {
 
 test("leaves a card whose mirror has diverged completely alone", () => {
   // A divergence is the state the library throws on; this pass must not paint into it
-  // and make the two columns disagree about which rows are banded.
+  // and make the two columns disagree about which rows are marked.
   const root = build(8, { start: 3, end: 7 });
   root.querySelector(`[${GUTTER_CARD_ATTR}]`)?.lastElementChild?.remove();
   paintCardSelection(root, { start: 4, end: 6 });

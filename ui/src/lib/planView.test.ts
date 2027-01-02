@@ -62,7 +62,7 @@ describe("runsOn", () => {
     expect(BEHAVIORS.some((b) => runsOn(b, "compare"))).toBe(false);
   });
 
-  test("codeChrome, fileReferences, search, keyboardCursor, keyboardComments, commentThreads, textComments, headingTracking, readingLine, outlinePeek and detailFold run on the preview", () => {
+  test("codeChrome, fileReferences, search, keyboardCursor, keyboardComments, commentThreads, textComments, headingTracking, glass, readingLine, outlinePeek and detailFold run on the preview", () => {
     expect(BEHAVIORS.filter((b) => runsOn(b, "preview"))).toEqual([
       "codeChrome",
       "fileReferences",
@@ -72,6 +72,7 @@ describe("runsOn", () => {
       "commentThreads",
       "textComments",
       "headingTracking",
+      "glass",
       "readingLine",
       "outlinePeek",
       "detailFold",

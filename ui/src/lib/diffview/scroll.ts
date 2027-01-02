@@ -23,7 +23,7 @@ import { CURSOR_SCROLLOFF, READING_ZONE_SLOP, SCROLL_OFFSET_TOP } from "$lib/lay
 export const SCROLL_ANIM_MS = 240;
 
 /** Duration (ms) of the cursor follow — the JS mirror of --dur-state, so the view
- * lands with the cursor band's glide. Shorter than a jump because it is a different
+ * lands with the glide of the cursor's glass. Shorter than a jump because it is a different
  * move: the follow nudges by roughly one row, and
  * a held j/k retargets it every few frames, so a jump-length glide would leave the
  * view trailing the cursor instead of carrying it. */

@@ -78,14 +78,15 @@ and 6% in dark. The text never takes the accent, so no theme can lower its contr
 Chosen on 2026-11-15
 ([`decisions.md`](decisions.md#2026-11-15-the-menubar-menu-opens-on-a-stats-card)).
 
-## An iPhone Duo's current line
+## The marks on the plan's lines
 
 **Default:** no glass.
 
-**caret:** on an iPhone Duo, a thin pane of glass marks the plan's current line
-(`ui/src/components/ReadingLine.svelte`). A tinted row looks like part of the plan, and
-this mark is a tool that lies on the plan while the text moves under it. Chosen on
-2027-01-01
-([`decisions.md`](decisions.md#2027-01-01-a-pane-of-glass-marks-an-iphone-duos-current-line)).
+**caret:** a thin pane of glass marks the plan's current line and its selected lines
+(`ui/src/components/Glass.svelte`). A tinted row looks like part of the plan, and this
+mark is a tool that lies on the plan. The comment box under it takes its edge and shadow,
+and so does the selection bar on an iPhone Duo. Both are opaque. Chosen on 2027-01-01,
+first for an iPhone Duo and then for every device
+([`decisions.md`](decisions.md#2027-01-01-glass-marks-the-plans-lines-on-every-device)).
 
-This exception covers this mark only. Everything else on the page keeps to the default.
+This exception covers these marks only. Everything else on the page keeps to the default.

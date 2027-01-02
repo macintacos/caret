@@ -29,16 +29,6 @@ export const PLAN_SURFACE = ".diff-plan";
  * a role-less container, so its class is the handle. */
 export const PLAN_PREVIEW = ".plan-preview";
 
-/** The preview's hover band, an overlay sibling of `.plan-preview` carrying the first
- * source line of the row under the pointer as data-line. */
-export const PREVIEW_HOVER = `${PLAN_SURFACE} [data-caret-preview-hover]`;
-
-/** A comment drag's band, across the rows it covers. */
-export const PREVIEW_DRAG = `${PLAN_SURFACE} [data-caret-preview-drag]`;
-
-/** A comment drag's bar down the preview's "+" lane, the length of its band. */
-export const PREVIEW_DRAG_BAR = `${PLAN_SURFACE} [data-caret-preview-drag-bar]`;
-
 /** Counts, from the call on, the moves of the overlay at `selector` that glide rather than
  * land: the transitions of its `top` that start. One counter per selector a page. */
 export async function glideCounter(page: Page, selector: string): Promise<() => Promise<number>> {
@@ -599,17 +589,18 @@ export async function composer(page: Page, line = 3): Promise<Locator> {
 }
 
 /** Paint `value` — a custom-property name (leading `--`) or any CSS color — onto a
- * throwaway span inside the diff shadow root and read back its resolved color.
+ * throwaway span inside the diff shadow root, or the page where there is none, and read
+ * back its resolved color.
  * Measured rather than transcribed: reading an untyped custom property straight off the
  * sheet hands back its source text (e.g. a `color-mix()` expression) rather than the
  * color it resolves to, so a palette spec asserting the derived value probes it the
  * same way the browser paints it. */
 export async function probeColor(page: Page, value: string): Promise<string> {
   return page.evaluate((v) => {
-    const sh = (document.querySelector(".diffview") as HTMLElement)?.shadowRoot;
+    const root = document.querySelector(".diffview")?.shadowRoot ?? document.body;
     const el = document.createElement("span");
     el.style.color = v.startsWith("--") ? `var(${v})` : v;
-    sh?.appendChild(el);
+    root.appendChild(el);
     const resolved = getComputedStyle(el).color;
     el.remove();
     return resolved;

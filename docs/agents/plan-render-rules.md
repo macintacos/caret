@@ -248,8 +248,8 @@ exist today.
   it. `position: sticky` would pin it inside the table, which scrolls sideways, so a
   scroll-driven animation on the table's view timeline slides it down as far as the view
   scrolls. It stops on the last row at the `--pin-travel` that `PlanPreview` measures.
-  Pinned, the header takes the pad's fill. At rest it stays clear, so a band over its own
-  row shows through.
+  Pinned, the header takes the pad's fill. At rest it stays clear, so the pad's lit band
+  shows.
 
   A code block's `pre` wears the source view's code card (`[data-code-card]`), pinned the
   same way:
@@ -363,9 +363,8 @@ stale `api` and `host`. A port gives the behavior a preview implementation first
 adds `"preview"` to its row.
 
 Everything placed or painted over the preview re-runs on `previewLayoutRev`: the code
-chrome, the comment slots and highlight, the cursor band, the hover band and its "+", a
-cited rows' band and bar, the visual selection, and search. The signal is one
-rAF-throttled bump from a `ResizeObserver` on the root and on each slot, a text
+chrome, the comment slots and highlight, the glass and its "+", and search. The signal is
+one rAF-throttled bump from a `ResizeObserver` on the root and on each slot, a text
 `MutationObserver` on the root, and the theme paint on `<html>`. Attributes under the root
 stay unobserved, because the slot gaps write their heights there and the root's resize
 reports each. A pane resize rewraps the text and reaches the overlays through the root's
@@ -401,8 +400,8 @@ highlight run only where the `commentThreads` row runs.
 
 - **Placement.** Threads, the open composer and draft markers render in overlay slots, one
   per line they end on, positioned beside the preview root rather than inside it. A slot
-  sits under the last visual row its comments hold, the row their band ends on, so a
-  composer opens right under the rows a click, drag, `c` or `V` banded, and the thread it
+  sits under the last visual row its comments hold, the row their glass ends on, so a
+  composer opens right under the rows a click, drag, `c` or `V` held, and the thread it
   sends stays there. `heldRows` gives those rows: the ones their text is laid out on, less
   an end row that also holds another line's text. A click cites every line on its row, and
   the last of them usually runs on into the next row, which holds the line after it too,
@@ -448,14 +447,13 @@ column into the text that line renders, so a resize, theme switch or inserted ca
 the text without moving the cursor off it; a `cursorPoint` on any other line than
 `cursorLine` reads as the start of that line, or of the next one that renders text.
 `ui/src/lib/previewLines.ts` measures visual lines per block from text-node rects, reading
-only the blocks a step crosses, never the whole document. The band
-(`data-caret-preview-cursor`) is an overlay sibling of `.plan-preview`, so the source
-map's text order is untouched. It glides a step as the hover band glides between rows,
-below. The cursor can also rest on a comment stop, a thread or a Resume marker, held as
-`focusedStop`; `enterStop` puts it there and `placeOnStop` also scrolls to it. Preview
-stops sit where their card's gap opens in the text, often mid-paragraph: `slotRanks` in
-`previewComments.ts` orders the gaps top to bottom with the text, and a `j`/`k` step that
-would pass a gap stops on that gap's first comment instead.
+only the blocks a step crosses, never the whole document. Its glass and bar (§ The glass
+over the plan's lines) are overlay siblings of `.plan-preview`, so the source map's text
+order is untouched. The cursor can also rest on a comment stop, a thread or a Resume
+marker, held as `focusedStop`; `enterStop` puts it there and `placeOnStop` also scrolls to
+it. Preview stops sit where their card's gap opens in the text, often mid-paragraph:
+`slotRanks` in `previewComments.ts` orders the gaps top to bottom with the text, and a
+`j`/`k` step that would pass a gap stops on that gap's first comment instead.
 
 `search` is ported through `ui/src/lib/previewSearch.ts`, which matches the text as
 rendered, segmented once per map, on the first query, by `createPreviewSearch`. A block,
@@ -478,11 +476,11 @@ swaps the match space under the live index, so an effect re-seats it at the curs
 read as the cursor's point is. `visualLineRange` gives the text from the anchor's visual
 line through the cursor's, or the cursor's line alone for `c`, and `commentOnPreview`
 (`linesOf`, then `openRange`) opens the composer on it, so a keyboard comment anchors
-where a click or drag over the same visual lines does. Visual mode paints as a drag does:
-the band and bar from the anchor's row through the cursor's, which glides as the cursor
-does, with the "+" on the cursor's row; that "+" comments on the selection as `c` does. An
-open composer's rows take the band instead. A flip ends visual mode, because the two
-surfaces select different units: whole source lines against visual lines.
+where a click or drag over the same visual lines does. Visual mode holds its rows as a
+drag does, under one pane from the anchor's row through the cursor's, with the "+" on the
+cursor's row; that "+" comments on the selection as `c` does. An open composer's rows take
+the pane instead. A flip ends visual mode, because the two surfaces select different
+units: whole source lines against visual lines.
 
 `textComments` opens the composer from the preview on rows, the preview's visual lines: a
 click or drag cites every source line with text on the rows it covers, as `c` and `V` do.
@@ -510,25 +508,15 @@ the source view's pinned file header is: `rowAt` reads no row on it, and the vis
 read its text where the row sits in its table, so they keep their order and place however
 far the view scrolls.
 
-The pointer draws the source view's hover language over the preview, rAF-throttled,
-re-read under a still pointer on a scroll and on each `previewLayoutRev` bump, and cleared
-when it leaves the plan. A full-bleed band (`data-caret-preview-hover`) in the source's
-hover grey covers the row under the pointer, except the keyboard cursor's row, which its
-own band keeps; the hover band hides there rather than unmounting, so it glides off. A "+"
-in the root's left padding opens the composer on what a click on that row cites. A touch
-device shows no "+". A comment drag paints one full-bleed band (`data-caret-preview-drag`)
-in the visual selection's wash, from its press row through the pointer's and across the
-margins and slots between them, drawn before the chrome and slots so they sit on it. The
-"+" rides on the pointer's row, and a faded accent bar (`data-caret-preview-drag-bar`),
-the source gutter's selection ticks drawn as one, runs the band's length down the "+"
-lane. The bands, the cursor's too, glide between rows on `--dur-state`, the cursor follow
-scroll's duration, and land in place on an entry, a scroll, a press or release, a layout
-bump, or a jump of more than two rows. `withinLines` counts those rows as visual lines,
-not pixels, so a heading's margins never turn its neighbour into a jump. Once the composer
-opens, the band and bar hold the rows its lines hold while it drafts, as the source view's
-`selectedRange` holds its lines, and the text highlight a focused comment gets gives way
-to them. `lineComments` stays source-only: its drag readout, gutter drag and drag hint
-chip belong to the source view's gutter, and the preview's drag band, bar and "+" are
+The row under the pointer is read rAF-throttled, re-read under a still pointer on a scroll
+and on each `previewLayoutRev` bump, and cleared when the pointer leaves the plan. A "+"
+in the root's left padding opens the composer on what a click on that row cites, and
+during a drag it rides on the pointer's row. A touch device shows no "+". A drag holds the
+rows from its press through the pointer's, with the margins and slots between them. Once
+the composer opens, the rows its lines hold stay held while it drafts, as the source
+view's `selectedRange` holds its lines, and the text highlight a focused comment gets
+gives way to the glass. `lineComments` stays source-only: its drag readout, gutter drag
+and drag hint chip belong to the source view's gutter, and the preview's drag and "+" are
 `textComments`' own.
 
 The preview renders a version once. `memoLast` keys on the text and the set of resolved
@@ -667,6 +655,41 @@ preview's own root.
   press, which would release `holdPlace`. It also keeps a line rather than a block: a
   rewrap inside a long paragraph moves the line being read within its block.
 
+### The glass over the plan's lines
+
+The `glass` behavior marks the plan's lines in both views, and nothing else does: a
+stylesheet never tints a row for the mouse, the cursor or a selection.
+[`design/patterns.md` § Plan surface](../../design/patterns.md#plan-surface) says what it
+looks like.
+
+- **Each view says where its marked lines lie, as `Marks`** (`ui/src/lib/glass.ts`): the
+  held lines, the mouse's line and the keyboard's. The preview measures its text. The
+  source view measures the rows that carry `data-selected-line`, `data-hovered` and
+  `data-caret-cursor` (`ui/src/lib/diffview/sourceMarks.ts`), so keep those attributes
+  even though they change no row's colour.
+- **One set of rules turns `Marks` into panes.** `panesOver` picks them and `glassEdges`
+  gives their sides. `PlanGlass.svelte` draws them, and the bar on the keyboard's line, in
+  the light DOM over either view. `Glass.svelte` is the pane itself, which
+  `ReadingLine.svelte` draws too.
+- **The last input leads.** `keysLead` turns on when a key moves the cursor and off when
+  the mouse moves. `SourceView` puts it on its host as `data-keys-lead`, which hides the
+  library's "+", except beside a selected line.
+- **The source view's "+" and comments show through holes in the pane.** They are in the
+  library's own layers, under the glass, so the pane's fill leaves out the "+" and each
+  saved comment, thread, unsent draft and edited card (`--cuts`, from `clipAround`). On a
+  Duo, `ReadingLine` places the holes again each time it draws the pane. In the preview
+  the comments lie over the pane, and on a Duo under the current line's "+".
+- **In `PlanGlass`, a pane glides only for a move of the mouse or a key,** and only
+  between lines at most two apart, once it has rested for `--dur-state`. Everything else
+  lands it at once: a quick sweep or a held key, the pointer entering the plan, a scroll,
+  a press, a release, a layout change and a longer jump. The pane on an iPhone Duo has its
+  own glides (next section). In the preview `withinLines` counts visual lines, not pixels,
+  so a heading's margins never turn its neighbour into a jump.
+- **The source view's open composer lies over the plan, not in its rows,** because a code
+  card would clip it and the sticky line numbers would cover it. A blank as tall holds its
+  room in the rows.
+- **The diff between two versions has no glass,** and no mark on the line under the mouse.
+
 ### The current line on an iPhone Duo
 
 `ReadingLine.svelte` draws the line cursor for a finger, over either surface, and stands
@@ -689,7 +712,11 @@ tests its timing with no wait. The component keeps the markup and the effects.
   cursor.
 - **The line cursor hears only of a line at rest.** While the plan moves, `ReadingLine`
   writes to its own elements, because a store write per frame would re-run everything that
-  reads the cursor. Only the count in the selection's chip is state then.
+  reads the cursor. Only the count in the selection's bar is state then.
+- **While lines are selected, the script places only the glass's far end during a swipe.**
+  The browser moves the end at the current line, because a script would trail the finger.
+  The glass stands beside the band, not in it, so that the band's easing never carries the
+  far end off its line.
 - **Nothing writes `scrollTop` during a swipe.** It would fight the finger. The line
   settles on `scrollend`, by moving the band and not the plan. Safari also fires
   `scrollend` after every scripted write, so a glide ignores it.

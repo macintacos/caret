@@ -1292,7 +1292,7 @@ describe("DiffPlanView preview cursor", () => {
       .list()
       .find((e) => e.id === id)
       ?.enabled?.();
-  const band = (target: HTMLElement) => target.querySelector("[data-caret-preview-cursor]");
+  const bar = (target: HTMLElement) => target.querySelector<HTMLElement>("[data-ink-bar]");
 
   // happy-dom has no layout: every text range reads as one 20px line.
   const realRects = Range.prototype.getClientRects;
@@ -1404,44 +1404,44 @@ describe("DiffPlanView preview cursor", () => {
     }
   });
 
-  test("gg paints the cursor band on the preview's first line", async () => {
+  test("gg sets the ink bar on the preview's first line", async () => {
     stubLayout();
     const { target } = await renderOnPreview();
     await until(() => live("motion.top"));
     run("motion.top");
-    await until(() => band(target) != null);
-    expect(band(target)?.getAttribute("data-line")).toBe("1");
+    await until(() => bar(target) != null);
+    expect(bar(target)?.getAttribute("data-line")).toBe("1");
   });
 
-  async function paintedBand(): Promise<HTMLElement> {
+  async function barOnFirstLine(): Promise<HTMLElement> {
     stubLayout();
     const { target } = await renderOnPreview();
     await until(() => live("motion.top"));
     run("motion.top");
-    await until(() => band(target) != null);
+    await until(() => bar(target) != null);
     return target;
   }
   function moveLayout(): void {
     Range.prototype.getClientRects = () =>
       [{ top: 40, bottom: 60, left: 0, right: 100 }] as unknown as DOMRectList;
   }
-  const bandTop = (target: HTMLElement) => (band(target) as HTMLElement | null)?.style.top;
+  const barTop = (target: HTMLElement) => bar(target)?.style.top;
 
-  test("the band follows a repaint of the theme's properties", async () => {
-    const target = await paintedBand();
-    const before = bandTop(target);
+  test("the bar follows a repaint of the theme's properties", async () => {
+    const target = await barOnFirstLine();
+    const before = barTop(target);
     moveLayout();
     document.documentElement.style.setProperty("--caret-test-repaint", "1");
-    expect(await until(() => bandTop(target) !== before)).toBe(true);
+    expect(await until(() => barTop(target) !== before)).toBe(true);
     document.documentElement.style.removeProperty("--caret-test-repaint");
   });
 
-  test("the band follows a rewrite of the preview's text", async () => {
-    const target = await paintedBand();
-    const before = bandTop(target);
+  test("the bar follows a rewrite of the preview's text", async () => {
+    const target = await barOnFirstLine();
+    const before = barTop(target);
     moveLayout();
     target.querySelector(".plan-preview p")?.append(" more");
-    expect(await until(() => bandTop(target) !== before)).toBe(true);
+    expect(await until(() => barTop(target) !== before)).toBe(true);
   });
 
   test("a flip ends visual mode in either direction", async () => {
@@ -1470,10 +1470,10 @@ describe("DiffPlanView preview cursor", () => {
     toggle(target)!.click();
     await until(() => live("motion.top"));
     run("motion.top");
-    expect(await until(() => band(target) != null)).toBe(true);
+    expect(await until(() => bar(target) != null)).toBe(true);
     p.review = reviewFixture({ version: 2, currentPlan: "# Other\n\nnew text\n" });
     flush();
-    const cleared = await until(() => band(target) == null);
+    const cleared = await until(() => bar(target) == null);
     expect(cleared).toBe(true);
   });
 
@@ -1495,7 +1495,7 @@ describe("DiffPlanView preview cursor", () => {
     toggle(target)!.click();
     await until(() => target.querySelector(".plan-preview") != null);
     await search(target, "gadget");
-    await until(() => band(target) != null);
+    await until(() => bar(target) != null);
     p.review = reviewFixture({
       version: 2,
       currentPlan: "# B\n\nalpha\n\ngamma\n\nbeta\n",
@@ -1505,8 +1505,8 @@ describe("DiffPlanView preview cursor", () => {
       () => target.querySelector(".plan-preview")?.textContent?.includes("beta") === true,
     );
     await search(target, "beta");
-    await until(() => band(target)?.getAttribute("data-line") === "7");
-    expect(band(target)?.getAttribute("data-line")).toBe("7");
+    await until(() => bar(target)?.getAttribute("data-line") === "7");
+    expect(bar(target)?.getAttribute("data-line")).toBe("7");
   });
 });
 

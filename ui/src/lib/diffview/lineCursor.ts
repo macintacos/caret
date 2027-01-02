@@ -1,6 +1,6 @@
 // Focused-line cursor model for the plan source view and preview: given the current cursor
 // line and a motion key, resolve the line to move to; and tag the shadow row
-// the cursor sits on so the override sheet paints its band. The math is pure and
+// the cursor sits on so sourceMarks.ts can find it. The math is pure and
 // DOM-free (directly unit-testable); tagCursorRow is the only DOM touch and
 // mirrors the per-line tagging pattern in fileRefTag.ts / codeBlocks.ts. Line
 // numbers are 1-based and match the @pierre/diffs `data-line` numbering the
@@ -102,7 +102,7 @@ export function resolveCursorLine(motion: CursorMotion, ctx: CursorContext): num
 
 /**
  * Marks both cells of the cursor row with `data-caret-cursor` (clearing any prior
- * one) so the override sheet paints the row band and cursor bar: the content cell
+ * one) so sourceMarks.ts finds the row to lay the glass and bar over: the content cell
  * (`[data-line="N"]`) and its gutter cell (`[data-column-number="N"]`, whose value
  * is the line number) — mirroring the library's own `[data-selected-line]`, which
  * it sets on both. `null` — or a line with no rendered row — clears the cursor. A

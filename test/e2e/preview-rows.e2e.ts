@@ -1,11 +1,11 @@
-// The preview's rows: the hover band over the visual line under the pointer and the "+"
-// beside it, a comment drag's band over the rows it crosses and the bar down the "+" lane,
-// what a click, a drag or the "+" cites — every source line with text on those rows — the
-// rows' reach to the plan's right edge, and the column's wrap, which holds each row's words
-// at any zoom or font size while the plan is at least as wide as the column, and rewraps
-// the text to a narrower plan.
+// The preview's rows: the glass over the visual line under the pointer and the "+" beside it,
+// the pane over the rows a comment drag crosses, what a click, a drag or the "+" cites —
+// every source line with text on those rows — the rows' reach to the plan's right edge, and
+// the column's wrap, which holds each row's words at any zoom or font size while the plan is
+// at least as wide as the column, and rewraps the text to a narrower plan. Where the glass
+// lies in either view is glass.e2e.ts's.
 //
-// What needs a real browser here: wrapping, the pointer and wheel driving the bands, a
+// What needs a real browser here: wrapping, the pointer and wheel driving the glass, a
 // real drag, the rewrap to a plan narrower than the column, and the rows a
 // reader sees, read from live text rects. The pure half stays units: the row under a
 // height, a row's band and the rows' text in ui/src/lib/previewLines.test.ts, the click
@@ -16,6 +16,7 @@ import type { Page } from "@playwright/test";
 
 import { openSettings, sourceToggle } from "@test/e2e/support/chrome.ts";
 import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
+import { atRest, CLEAR_GLASS, edges, expectJoined, HELD_GLASS } from "@test/e2e/support/glass.ts";
 import {
   BELOW_COLUMN,
   columnFits,
@@ -25,9 +26,6 @@ import {
   markReadingLine,
   PLAN_PREVIEW,
   PLAN_SURFACE,
-  PREVIEW_DRAG,
-  PREVIEW_DRAG_BAR,
-  PREVIEW_HOVER,
   planFits,
   planSurface,
   readingOffset,
@@ -125,19 +123,15 @@ const columnBox = (page: Page) =>
     .first()
     .evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
 
-/** Whether the hover band spans the preview root's width over a row holding `y`. */
-function bandHolds(page: Page, y: number): Promise<boolean> {
-  return page.evaluate(
-    ({ y, band, preview }) => {
-      const b = document.querySelector(band)?.getBoundingClientRect();
-      const root = document.querySelector(preview)?.getBoundingClientRect();
-      if (!b || !root) return false;
-      const across = Math.abs(b.left - root.left) < 0.5 && Math.abs(b.right - root.right) < 0.5;
-      return across && b.top <= y && y < b.bottom;
+/** Whether the clear pane lies over a row holding `y`. */
+const glassHolds = (page: Page, y: number): Promise<boolean> =>
+  page.evaluate(
+    ({ y, pane }) => {
+      const box = document.querySelector(pane)?.getBoundingClientRect();
+      return box !== undefined && box.top <= y && y < box.bottom;
     },
-    { y, band: PREVIEW_HOVER, preview: PLAN_PREVIEW },
+    { y, pane: CLEAR_GLASS },
   );
-}
 
 const composerLabel = (page: Page) =>
   page.getByRole("dialog", { name: "Add a comment" }).locator(".label");
@@ -145,34 +139,7 @@ const composerLabel = (page: Page) =>
 const plusButton = (page: Page) =>
   page.locator(PLAN_SURFACE).getByRole("button", { name: "Add a comment" });
 
-/** The opacity of the hover band's wash, or null while no band is drawn. */
-const bandAlpha = (page: Page) =>
-  page.evaluate((band) => {
-    const el = document.querySelector(band);
-    if (el === null) return null;
-    const alpha = /[/,]\s*([\d.]+)\)$/.exec(getComputedStyle(el).backgroundColor);
-    return alpha === null ? 1 : Number(alpha[1]);
-  }, PREVIEW_HOVER);
-
-test("the hover band is a fainter wash on light paper than on dark", async ({ daemon, page }) => {
-  const { prose } = await openRows(daemon, page);
-  const [y] = await rowsOf(page, prose);
-  if (y === undefined) throw new Error("PROSE renders no row");
-  const x = await textX(page);
-  await page.mouse.move(x, y);
-  await expect.poll(() => bandHolds(page, y)).toBe(true);
-  const dark = (await bandAlpha(page)) ?? 0;
-
-  // The repaint drops the band until the pointer next moves, so each try moves it.
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(async () => {
-    await page.mouse.move(x, y - 1);
-    await page.mouse.move(x, y);
-    expect(await bandAlpha(page)).toBeLessThan(dark);
-  }).toPass();
-});
-
-test("the hover band follows the pointer from row to row and under a wheel scroll", async ({
+test("the glass follows the pointer from row to row and under a wheel scroll", async ({
   daemon,
   page,
 }) => {
@@ -183,8 +150,8 @@ test("the hover band follows the pointer from row to row and under a wheel scrol
 
   for (const y of [first, second]) {
     await page.mouse.move(x, y);
-    await expect.poll(() => bandHolds(page, y)).toBe(true);
-    await expect(page.locator(PREVIEW_HOVER)).toHaveAttribute(
+    await expect.poll(() => glassHolds(page, y)).toBe(true);
+    await expect(page.locator(CLEAR_GLASS)).toHaveAttribute(
       "data-line",
       String((await linesOnRow(page, y))[0]),
     );
@@ -195,10 +162,10 @@ test("the hover band follows the pointer from row to row and under a wheel scrol
   await expect
     .poll(() => page.locator(PLAN_SURFACE).evaluate((el) => el.scrollTop))
     .toBeGreaterThan(0);
-  await expect.poll(() => bandHolds(page, y)).toBe(true);
+  await expect.poll(() => glassHolds(page, y)).toBe(true);
 });
 
-test("the hover band glides between neighbouring rows, a heading's and a paragraph's alike", async ({
+test("the glass glides between neighbouring rows, a heading's and a paragraph's alike", async ({
   daemon,
   page,
 }) => {
@@ -208,12 +175,13 @@ test("the hover band glides between neighbouring rows, a heading's and a paragra
   if (heading === undefined || first === undefined) throw new Error("the plan did not render");
   const x = await textX(page);
   await page.mouse.move(x, heading);
-  await expect.poll(() => bandHolds(page, heading)).toBe(true);
+  await expect.poll(() => glassHolds(page, heading)).toBe(true);
 
-  const glides = await glideCounter(page, PREVIEW_HOVER);
+  const glides = await glideCounter(page, CLEAR_GLASS);
   for (const y of [first, heading]) {
+    await atRest(page);
     await page.mouse.move(x, y);
-    await expect.poll(() => bandHolds(page, y)).toBe(true);
+    await expect.poll(() => glassHolds(page, y)).toBe(true);
   }
   expect(await glides()).toBe(2);
 });
@@ -228,11 +196,11 @@ test("a click on a row holding two stored lines comments on both", async ({ daem
   await expect(composerLabel(page)).toHaveText(rowLabel(lines));
 });
 
-test("a drag from beside the column paints one band over its rows, a bar down the + lane and the + on the pointer's row, and comments on every line on them", async ({
+test("a drag from beside the column holds its rows under one pane, the + on the pointer's row, and comments on every line on them", async ({
   daemon,
   page,
 }) => {
-  // The bands are measured mid-drag, so they land rather than glide.
+  // The pane is measured mid-drag, so it lands rather than glides.
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { prose, list } = await openRows(daemon, page);
   const [from] = await rowsOf(page, prose);
@@ -245,20 +213,12 @@ test("a drag from beside the column paints one band over its rows, a bar down th
   await page.mouse.down();
   await page.mouse.move(x - 60, to, { steps: 12 });
 
-  const band = page.locator(PREVIEW_DRAG);
-  await expect(band).toHaveCount(1);
-  const root = await page.locator(PLAN_PREVIEW).boundingBox();
-  const box = await band.boundingBox();
-  if (!root || !box) throw new Error("the drag band did not render");
-  expect(Math.abs(box.x - root.x)).toBeLessThan(0.5);
-  expect(Math.abs(box.width - root.width)).toBeLessThan(0.5);
+  const pane = page.locator(HELD_GLASS);
+  await expect(pane).toHaveCount(1);
+  const box = await pane.boundingBox();
+  if (!box) throw new Error("the drag's pane did not render");
   expect(box.y <= from && to < box.y + box.height).toBe(true);
 
-  const bar = await page.locator(PREVIEW_DRAG_BAR).boundingBox();
-  const column = await columnBox(page);
-  if (!bar) throw new Error("the drag bar did not render");
-  expect(root.x <= bar.x && bar.x + bar.width <= column.left).toBe(true);
-  expect(bar.y <= from && to <= bar.y + bar.height).toBe(true);
   const plus = await plusButton(page).boundingBox();
   expect((plus?.y ?? 0) <= to && to < (plus?.y ?? 0) + (plus?.height ?? 0)).toBe(true);
   expect(await page.evaluate(() => String(document.getSelection()))).toBe("");
@@ -267,7 +227,7 @@ test("a drag from beside the column paints one band over its rows, a bar down th
   await expect(composerLabel(page)).toHaveText(rowLabel(cited));
 });
 
-test("while its comment is drafted, a drag's rows keep the band and bar until the composer closes", async ({
+test("while its comment is drafted, a drag's rows keep the pane until the composer closes", async ({
   daemon,
   page,
 }) => {
@@ -283,28 +243,21 @@ test("while its comment is drafted, a drag's rows keep the band and bar until th
   await page.mouse.up();
   const composer = page.getByRole("dialog", { name: "Add a comment" });
   await expect(composer).toBeVisible();
-  // Off the plan, so no hover band stands in for the drafted rows.
+  // Off the plan, so no clear pane stands in for the drafted rows.
   await page.mouse.move(1, 1);
 
-  const band = page.locator(PREVIEW_DRAG);
-  await expect(band).toHaveCount(1);
-  const root = await page.locator(PLAN_PREVIEW).boundingBox();
-  const box = await band.boundingBox();
-  if (!root || !box) throw new Error("the drafted rows' band did not render");
-  expect(Math.abs(box.x - root.x)).toBeLessThan(0.5);
-  expect(Math.abs(box.width - root.width)).toBeLessThan(0.5);
+  const pane = page.locator(HELD_GLASS);
+  await expect(pane).toHaveCount(1);
+  const box = await pane.boundingBox();
+  if (!box) throw new Error("the drafted rows' pane did not render");
   expect(box.y <= from && to < box.y + box.height).toBe(true);
-  const bar = await page.locator(PREVIEW_DRAG_BAR).boundingBox();
-  if (!bar) throw new Error("the drafted rows' bar did not render");
-  expect(bar.y <= from && to <= bar.y + bar.height).toBe(true);
 
   await composer.getByRole("button", { name: "Discard" }).click();
   await expect(composer).toHaveCount(0);
-  await expect(band).toHaveCount(0);
-  await expect(page.locator(PREVIEW_DRAG_BAR)).toHaveCount(0);
+  await expect(pane).toHaveCount(0);
 });
 
-test("a row runs to the plan's right edge: its band spans the plan and a click there comments on it", async ({
+test("a row runs to the plan's right edge, past the glass: a click there comments on it", async ({
   daemon,
   page,
 }) => {
@@ -313,12 +266,7 @@ test("a row runs to the plan's right edge: its band spans the plan and a click t
   const x = await besideX(page);
 
   await page.mouse.move(x, y);
-  await expect.poll(() => bandHolds(page, y)).toBe(true);
-  const [band, plan] = await Promise.all([
-    page.locator(PREVIEW_HOVER).evaluate((el) => el.getBoundingClientRect().right),
-    page.locator(PLAN_SURFACE).evaluate((el) => el.getBoundingClientRect().left + el.clientWidth),
-  ]);
-  expect(Math.abs(band - plan)).toBeLessThan(0.5);
+  await expect.poll(() => glassHolds(page, y)).toBe(true);
   await page.mouse.click(x, y);
 
   await expect(composerLabel(page)).toHaveText(rowLabel(await linesOnRow(page, y)));
@@ -383,16 +331,7 @@ test("a click opens the composer right under the row clicked, inside its paragra
   await expect(composer).toBeVisible();
   await page.mouse.move(1, 1);
 
-  // Right under the band, once the slot is placed.
-  const under = async () => {
-    const [band, at] = await Promise.all([
-      page.locator(PREVIEW_DRAG).boundingBox(),
-      composer.boundingBox(),
-    ]);
-    const gap = band && at ? at.y - (band.y + band.height) : Number.NaN;
-    return gap > -1 && gap < 24;
-  };
-  await expect.poll(under).toBe(true);
+  await expectJoined(page);
   const box = await composer.boundingBox();
   if (!box) throw new Error("the composer did not render");
   // The clicked row alone sits above it; the paragraph runs on under it.
@@ -404,9 +343,10 @@ test("a click opens the composer right under the row clicked, inside its paragra
   await composer.getByRole("button", { name: "Comment" }).click();
   const card = page.locator("[data-annotation-card]");
   await expect(card).toBeVisible();
+  // Under the line itself, where the composer left room for the glass.
   await expect
     .poll(async () => Math.abs(((await card.boundingBox())?.y ?? 0) - box.y))
-    .toBeLessThan(2);
+    .toBeLessThan(5);
 });
 
 test("a click's composer, discarded, leaves the text it cited unmarked", async ({
@@ -502,11 +442,11 @@ test("a table's pinned header picks no row, and a row half under it is its own w
   await expect
     .poll(async () => Math.abs((await tableRows(page)).header.top - viewTop) < 1)
     .toBe(true);
-  await expect(page.locator(PREVIEW_HOVER)).toHaveCount(1);
+  await expect(page.locator(CLEAR_GLASS)).toHaveCount(1);
 
   const { header, mids } = await tableRows(page);
   await page.mouse.click(x, (header.top + header.bottom) / 2);
-  await expect(page.locator(PREVIEW_HOVER)).toHaveCount(0);
+  await expect(page.locator(CLEAR_GLASS)).toHaveCount(0);
 
   const index = mids.findIndex((mid) => mid > header.bottom + 20);
   const mid = mids[index];
@@ -518,7 +458,7 @@ test("a table's pinned header picks no row, and a row half under it is its own w
     .poll(async () => Math.abs(((await tableRows(page)).mids[index] ?? 0) - (header.bottom - 3)))
     .toBeLessThan(1);
   await page.mouse.move(x, header.bottom + 3);
-  await expect(page.locator(PREVIEW_HOVER)).toHaveAttribute("data-line", String(line));
+  await expect(page.locator(CLEAR_GLASS)).toHaveAttribute("data-line", String(line));
   await expect(composerLabel(page)).toHaveCount(0);
 });
 
@@ -531,16 +471,15 @@ test("beside a comment, either side, is the comment's rather than a row's", asyn
   const composer = await page.getByRole("dialog", { name: "Add a comment" }).boundingBox();
   const root = await page.locator(PLAN_PREVIEW).boundingBox();
   if (!composer || !root) throw new Error("the composer did not open");
-  // A row off the cursor's, whose own band the hover yields to.
   const [y] = await rowsOf(page, list);
   if (y === undefined) throw new Error("the list did not render");
-  const hover = page.locator(PREVIEW_HOVER);
+  const clearPane = page.locator(CLEAR_GLASS);
 
   for (const x of [await besideX(page), root.x + 8]) {
     await page.mouse.move(x, y);
-    await expect(hover).toHaveCount(1);
+    await expect(clearPane).toHaveCount(1);
     await page.mouse.move(x, composer.y + composer.height / 2);
-    await expect(hover).toHaveCount(0);
+    await expect(clearPane).toHaveCount(0);
   }
 });
 
@@ -641,7 +580,7 @@ test("the column scales with its text, so each row holds its words at another ro
 /** A window too narrow for a stored line of PROSE to fit one row in Arial. */
 const SPLITS_STORED_LINES = { width: 480, height: 900 };
 
-test("a window narrower than the column rewraps the text to the plan, and the band and + stay on their row", async ({
+test("a window narrower than the column rewraps the text to the plan, and the glass and the + lie on the row under the mouse", async ({
   daemon,
   page,
 }) => {
@@ -657,7 +596,7 @@ test("a window narrower than the column rewraps the text to the plan, and the ba
   expect(await planFits(page)).toBe(true);
   expect(await textInsidePlan(page)).toBe(true);
 
-  await expect.poll(() => bandHolds(page, y)).toBe(true);
+  await expect.poll(() => glassHolds(page, y)).toBe(true);
   const plus = plusButton(page);
   await expect(plus).toBeInViewport();
   const [plusBox, plan] = [await plus.boundingBox(), await scroller.boundingBox()];
@@ -747,15 +686,9 @@ test("a click on a rewrapped row cites every source line with text on it and ope
   await page.mouse.move(1, 1);
   await expect(composerLabel(page)).toHaveText(cited);
 
-  const under = async () => {
-    const [band, at] = await Promise.all([
-      page.locator(PREVIEW_DRAG).boundingBox(),
-      composer.boundingBox(),
-    ]);
-    const gap = band && at ? at.y - (band.y + band.height) : Number.NaN;
-    return band !== null && band.y <= y && y < band.y + band.height && gap > -1 && gap < 24;
-  };
-  await expect.poll(under).toBe(true);
+  await expectJoined(page);
+  const pane = await edges(page.locator(HELD_GLASS));
+  expect(pane.top <= y && y < pane.bottom).toBe(true);
 });
 
 test("a rewrap keeps the line at the top of the plan where it was", async ({ daemon, page }) => {

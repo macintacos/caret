@@ -11,8 +11,9 @@
 import type { Page } from "@playwright/test";
 
 import { sourceToggle } from "@test/e2e/support/chrome.ts";
-import { PREVIEW_BAND, press } from "@test/e2e/support/cursor.ts";
+import { press } from "@test/e2e/support/cursor.ts";
 import { type Daemon, expect, test } from "@test/e2e/support/fixtures.ts";
+import { INK_BAR } from "@test/e2e/support/glass.ts";
 import { awaitPlanReadyForKeys, PLAN_PREVIEW } from "@test/e2e/support/source-view.ts";
 
 /** A paragraph of `count` words tagged `<tag>w<nn>`, so a reflowed line is found by a word
@@ -156,7 +157,7 @@ function probe(page: Page, view: View, settleFrom?: Position): Promise<Position 
     },
     {
       stop: STOP,
-      band: view === "source" ? SOURCE_CURSOR : PREVIEW_BAND,
+      band: view === "source" ? SOURCE_CURSOR : INK_BAR,
       inShadow: view === "source",
       from: settleFrom ?? null,
       budget: STEP_BUDGET_MS,
