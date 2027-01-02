@@ -364,10 +364,10 @@ async function placeCursor(page: Page, line: number): Promise<void> {
   await expectCursorLine(page, line);
 }
 
-/** Which lines took the amber band, per column. The two lists agreeing is the claim:
- * a table's rows live in a content card and its numbers in a gutter card, so a band that
+/** Which lines the library marks selected, per column. The two lists agreeing is the claim:
+ * a table's rows live in a content card and its numbers in a gutter card, so a mark that
  * reached only one of them would mean the two columns had diverged. */
-function bandedLines(page: Page): Promise<{ content: number[]; gutter: number[] }> {
+function markedLines(page: Page): Promise<{ content: number[]; gutter: number[] }> {
   return page.evaluate(() => {
     const sh = (document.querySelector(".diffview") as HTMLElement)?.shadowRoot;
     const lines = (sel: string) =>
@@ -1427,7 +1427,7 @@ test("an image in a table that fails to load after the composer opens leaves the
   await expect.poll(rowTop).toBe(before);
 });
 
-test("a drag bands a table's rows in both columns, inside it and into it", async ({
+test("a drag marks a table's rows in both columns, inside it and into it", async ({
   page,
   daemon,
 }) => {
@@ -1442,20 +1442,20 @@ test("a drag bands a table's rows in both columns, inside it and into it", async
   const first = await lineOf(page, A_ROW1);
   const last = await lineOf(page, A_ROW3);
   await selectGutterRange(page, first, last);
-  await expect.poll(async () => (await bandedLines(page)).content).toEqual([first, last - 1, last]);
-  expect((await bandedLines(page)).gutter).toEqual([first, last - 1, last]);
+  await expect.poll(async () => (await markedLines(page)).content).toEqual([first, last - 1, last]);
+  expect((await markedLines(page)).gutter).toEqual([first, last - 1, last]);
   expect(pageErrors.filter((m) => /renderSelection|children dont match/.test(m))).toEqual([]);
 
   // And a drag that starts in prose and runs into the table: the range crosses the
-  // card's boundary, so the band has to reach rows that live inside it.
+  // card's boundary, so the marks have to reach rows that live inside it.
   await page.keyboard.press("Escape");
   const prose = await lineOf(page, PROSE_ABOVE);
   const head = await lineOf(page, A_HEAD);
   await selectGutterRange(page, prose, head);
   await expect
-    .poll(async () => (await bandedLines(page)).content)
+    .poll(async () => (await markedLines(page)).content)
     .toEqual(Array.from({ length: head - prose + 1 }, (_, i) => prose + i));
-  expect((await bandedLines(page)).gutter).toEqual(
+  expect((await markedLines(page)).gutter).toEqual(
     Array.from({ length: head - prose + 1 }, (_, i) => prose + i),
   );
   expect(pageErrors.filter((m) => /renderSelection|children dont match/.test(m))).toEqual([]);

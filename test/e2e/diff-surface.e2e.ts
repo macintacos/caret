@@ -655,9 +655,9 @@ test("a live readout previews the range during the drag and clears on release", 
 });
 
 test("dismissing the composer clears the line-selection highlight", async ({ daemon, page }) => {
-  // Opening the composer from the gutter + selects the line (the library highlights
-  // it amber). Dismissing the composer must clear that highlight — otherwise it
-  // lingers on the line after the reviewer moves on.
+  // Opening the composer from the gutter + selects the line (the library marks its rows, and
+  // the held glass lies over them). Dismissing the composer must clear that highlight —
+  // otherwise it lingers on the line after the reviewer moves on.
   await openRangePlan(page, daemon);
   await waitPastSafeModeGrace(page); // Escape is absorbed during the safe-mode grace
 
@@ -682,45 +682,6 @@ test("dismissing the composer clears the line-selection highlight", async ({ dae
   await expect(composer).toHaveCount(0);
 
   await expect.poll(selectedLineCount).toBe(0);
-});
-
-test("a drag selection renders the selected lines in caret amber, not library-blue", async ({
-  daemon,
-  page,
-}) => {
-  // The accent strategy recolors only the comment SELECTION to caret amber (via
-  // --diffs-bg-selection-override / --diffs-bg-selection-number-override), while
-  // --diffs-modified stays library-blue. The library mixes that override over each
-  // selected line's own grey, so this asserts the resolved background reads as
-  // amber — warm, not cool — proving the override took effect end to end in the
-  // real Chromium build, not just in the static stylesheet.
-  await openRangePlan(page, daemon);
-
-  await selectGutterRange(page, 5, 8);
-
-  // Read the computed background of a selected line body and the line-number
-  // column from inside the shadow root. Chromium resolves the library's
-  // color-mix(in lab, …) to a lab(L a b) triple; the b* axis is the blue↔yellow
-  // channel, so amber-over-grey lands b* positive (warm) and library-blue would
-  // land b* negative (cool). That sign flip is the falsifiable proof the
-  // override resolved to amber, not the library default.
-  const axes = await page.evaluate(() => {
-    const sh = (document.querySelector(".diffview") as HTMLElement)?.shadowRoot ?? null;
-    const labB = (el: Element | null): number | null => {
-      if (!el) return null;
-      const m = getComputedStyle(el as HTMLElement).backgroundColor.match(/-?\d+(?:\.\d+)?/g);
-      return m && m.length >= 3 ? Number(m[2]) : null;
-    };
-    return {
-      line: labB(sh?.querySelector("[data-selected-line][data-line]") ?? null),
-      number: labB(sh?.querySelector("[data-selected-line][data-column-number]") ?? null),
-    };
-  });
-  // Both the line body and its number column read warm (amber), not cool (blue).
-  expect(axes.line).not.toBeNull();
-  expect(axes.line as number).toBeGreaterThan(2);
-  expect(axes.number).not.toBeNull();
-  expect(axes.number as number).toBeGreaterThan(2);
 });
 
 // A plan whose fenced code block has a line far wider than the panel, so EXC-729 wraps it
@@ -1644,16 +1605,9 @@ test("clicking a line's content opens a comment composer for that line", async (
   await expect(composer.getByText("Line 3")).toBeVisible();
 });
 
-test("hovering a line body reveals the + and lifts that line's background, scoped to that line", async ({
-  daemon,
-  page,
-}) => {
-  // The whole line is the comment target, so the hover affordance must read on the
-  // line body — not only at the gutter edge. Hovering anywhere on a line reveals
-  // the gutter `+` and lifts that one line's background (the caret-grey
-  // --diffs-bg-hover-override). This proves the library applies the lift end to end
-  // in the real Chromium build — css-bridge.test.ts only pins the static
-  // declaration — and that the lift is scoped to the hovered line, not the view.
+test("hovering a line body reveals the + and marks that line alone", async ({ daemon, page }) => {
+  // The whole line is the comment target, so the hover affordance must read on the line body,
+  // not only at the gutter edge. The glass lies over the row the library marks.
   await openRangePlan(page, daemon);
 
   // At rest — mouse parked off any line — the library renders no gutter `+` at all.
@@ -1671,90 +1625,8 @@ test("hovering a line body reveals the + and lifts that line's background, scope
 
   await expect(plus).toBeVisible();
 
-  // Exactly one line carries the library's hover marker, and its resolved background
-  // differs from a resting sibling's — the lift took effect, scoped to that line.
-  const bg = await page.evaluate(() => {
-    const sh = (document.querySelector(".diffview") as HTMLElement)?.shadowRoot ?? null;
-    const hovered = Array.from(sh?.querySelectorAll("[data-line][data-hovered]") ?? []);
-    const resting = Array.from(sh?.querySelectorAll("[data-line]:not([data-hovered])") ?? []);
-    const colorOf = (el: Element | undefined) =>
-      el ? getComputedStyle(el as HTMLElement).backgroundColor : null;
-    return {
-      hoveredCount: hovered.length,
-      hoveredBg: colorOf(hovered[0]),
-      restingBg: colorOf(resting[0]),
-    };
-  });
-  expect(bg.hoveredCount).toBe(1);
-  expect(bg.hoveredBg).not.toBeNull();
-  expect(bg.restingBg).not.toBeNull();
-  expect(bg.hoveredBg).not.toBe(bg.restingBg);
-});
-
-// A table and a fenced block, each framed in a bezel.
-const FRAMED_PLAN = `# Framed plan
-
-Prose above the table.
-
-| Step | Owner |
-| ---- | ----- |
-| 1 | avery |
-| 2 | blair |
-
-Prose between the table and the code.
-
-\`\`\`ts
-const sent = 0;
-const queue = [];
-const limit = 64;
-\`\`\`
-
-Prose below the code.
-`;
-
-test("a hovered row in a table or a code block bands inside its pane, and nothing beside it", async ({
-  daemon,
-  page,
-}) => {
-  // The pane frames the row, so its band stays in the pane: the gutter, the seam, the
-  // card's margin and the bezel beside it paint as they do at rest. The hover "+" marks the
-  // row rather than banding it, so it is hidden to keep it out of the comparison.
-  await daemon.seed({ plan: FRAMED_PLAN });
-  await page.goto("/");
-  await planSurface(page);
-  const rows = {
-    table: ".diffview [data-content] > [data-table-card] > [data-line]:last-child",
-    code: ".diffview [data-content] > [data-code-card] > [data-line]:nth-child(3)",
-  };
-  for (const sel of Object.values(rows)) await expect(page.locator(sel)).toHaveCount(1);
-  await page.evaluate(() => {
-    const style = document.createElement("style");
-    style.textContent = "[data-utility-button] { visibility: hidden; }";
-    (document.querySelector(".diffview") as HTMLElement).shadowRoot?.append(style);
-  });
-
-  for (const [kind, sel] of Object.entries(rows)) {
-    const row = page.locator(sel);
-    // From the row's gutter cell to the pane's inline-start edge, a pixel inside the row.
-    const { clip, middle } = await row.evaluate((el) => {
-      const sh = el.getRootNode() as ShadowRoot;
-      const line = el.getAttribute("data-line");
-      const cell = sh.querySelector(`[data-gutter] [data-column-number="${line}"]`) as Element;
-      const r = el.getBoundingClientRect();
-      const x = Math.ceil(cell.getBoundingClientRect().left);
-      const y = Math.ceil(r.top) + 1;
-      return {
-        clip: { x, y, width: Math.floor(r.left) - x, height: Math.floor(r.bottom) - 1 - y },
-        middle: { x: r.left + r.width / 2, y: r.top + r.height / 2 },
-      };
-    });
-    await page.mouse.move(0, 0);
-    await expect(page.locator(".diffview [data-hovered]")).toHaveCount(0);
-    const atRest = await page.screenshot({ clip });
-    await page.mouse.move(middle.x, middle.y);
-    await expect(page.locator(`${sel}[data-hovered]`)).toHaveCount(1);
-    expect((await page.screenshot({ clip })).equals(atRest), kind).toBe(true);
-  }
+  await expect(page.locator(".diffview [data-line][data-hovered]")).toHaveCount(1);
+  await expect(page.locator('.diffview [data-line="3"][data-hovered]')).toHaveCount(1);
 });
 
 test("text selected on a line is preserved and a click opens no composer", async ({
@@ -2829,9 +2701,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(rows[0]?.text).toBe("> One level with **bold** and `code` in it.");
 
     // The subdue, read where it lands rather than off the stylesheet. Three things have
-    // to hold at once and only a live cascade shows them: the ROW is not faded (its
-    // background is where the amber selection band and the hover band paint, so fading it
-    // would tint those too), the marker is not faded (it carries the bar), and every other
+    // to hold at once and only a live cascade shows them: the ROW is not faded (that would
+    // fade its marker too), the marker is not faded (it carries the bar), and every other
     // token is. The child combinator is what keeps the fade from compounding on nested
     // elements — a descendant selector would square it.
     // The depth of the fade is not asserted here — ui/src/lib/theme.test.ts owns that,

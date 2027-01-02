@@ -83,8 +83,8 @@ test("with hints off, V-mode still selects lines but the hint chip stays hidden"
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 
-  // Enter V-mode (gg → V → j): the shortcut itself is NOT gated, so the amber
-  // selection band still spans two lines — but the "c comment · Esc cancel" chip
+  // Enter V-mode (gg → V → j): the shortcut itself is NOT gated, so the
+  // selection still spans two lines — but the "c comment · Esc cancel" chip
   // is suppressed because hints are off.
   await page.keyboard.press("g");
   await page.keyboard.press("g");

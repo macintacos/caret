@@ -16,7 +16,7 @@
 // click and drag gates in ui/src/lib/previewComments.test.ts, the click and drag reporting
 // in ui/src/components/PlanPreview.test.ts, the mount in
 // ui/src/components/DiffPlanView.test.ts, and the surface table in
-// ui/src/lib/planView.test.ts. The rows themselves — hover, drag bands, the "+" and wrap —
+// ui/src/lib/planView.test.ts. The rows themselves — hover, drag, the "+" and wrap —
 // are preview-rows.e2e.ts's.
 
 import type { Locator, Page } from "@playwright/test";
@@ -30,6 +30,7 @@ import {
 import { previewCursor } from "@test/e2e/support/cursor.ts";
 import { openApproveGuard, openRequestChangesDialog } from "@test/e2e/support/decision.ts";
 import { type Daemon, expect, test, waitPastSafeModeGrace } from "@test/e2e/support/fixtures.ts";
+import { HELD_GLASS } from "@test/e2e/support/glass.ts";
 import { awaitAnnotationCount, submitForRevision } from "@test/e2e/support/review-state.ts";
 import {
   BELOW_COLUMN,
@@ -37,8 +38,6 @@ import {
   linesOnRow,
   PLAN_PREVIEW,
   PLAN_SURFACE,
-  PREVIEW_DRAG,
-  PREVIEW_DRAG_BAR,
   planSurface,
   revealGutterPlus,
   rowLabel,
@@ -612,7 +611,7 @@ test("pointer leaving a slot keeps the highlight on the card holding focus", asy
   await expect.poll(() => highlighted(page)).toBe(joinLines(s.lines, s.near + 1, s.near + 2));
 });
 
-test("after the window narrows below the column, each comment, scratch and draft marker bands its held rows and opens under the last", async ({
+test("after the window narrows below the column, each comment, scratch and draft marker opens under the last of its held rows", async ({
   daemon,
   page,
 }) => {
@@ -877,38 +876,40 @@ test.describe("commenting from the preview", () => {
     const textbox = dialog.getByRole("textbox", { name: "Comment" });
     await expect(textbox).toBeFocused();
     await page.keyboard.type("keep this through the resize");
-    const band = page.locator(PREVIEW_DRAG);
-    const heightBefore = (await band.boundingBox())?.height ?? 0;
+    const heldPane = page.locator(HELD_GLASS);
+    const heightBefore = (await heldPane.boundingBox())?.height ?? 0;
     expect(heightBefore).toBeGreaterThan(0);
 
     await page.setViewportSize(BELOW_COLUMN);
-    await expect.poll(async () => (await band.boundingBox())?.height ?? 0).not.toBe(heightBefore);
+    await expect
+      .poll(async () => (await heldPane.boundingBox())?.height ?? 0)
+      .not.toBe(heightBefore);
 
     await expect(dialog).toBeVisible();
     await expect(textbox).toHaveText("keep this through the resize");
     await expect(composerLabel(page)).toHaveText(rowLabel(cited));
-    const bandsHeldRows = async () => {
-      const box = await band.boundingBox();
+    const coversHeldRows = async () => {
+      const box = await heldPane.boundingBox();
       const slot = await dialog.evaluate((el) =>
         el.closest("[data-preview-slot]")?.getBoundingClientRect().toJSON(),
       );
       if (!box || !slot) return false;
       const rows = await previewRows(page);
       const held = heldBy(rows, Math.min(...cited), Math.max(...cited));
-      const inBand = (r: Row) => {
+      const inPane = (r: Row) => {
         const mid = (r.top + r.bottom) / 2;
         return box.y <= mid && mid < box.y + box.height;
       };
       const next = rows.find((r) => r.top >= box.y + box.height - 1);
       return (
         held.length > 0 &&
-        rows.every((r) => inBand(r) === held.includes(r)) &&
+        rows.every((r) => inPane(r) === held.includes(r)) &&
         slot.top >= box.y + box.height - 1 &&
         next !== undefined &&
         slot.bottom <= next.top + 1
       );
     };
-    await expect.poll(bandsHeldRows).toBe(true);
+    await expect.poll(coversHeldRows).toBe(true);
   });
 
   test("a Shift drag after a closed composer selects exactly the dragged text", async ({
@@ -994,7 +995,7 @@ test.describe("commenting from the preview", () => {
       (await page.locator(selector).first().boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
     const between = async () => {
       const [first, second, at] = await Promise.all([
-        box(`${PLAN_PREVIEW} tbody tr:has-text("first.ts")`),
+        box(HELD_GLASS),
         box(`${PLAN_PREVIEW} tbody tr:has-text("second.ts")`),
         composer.boundingBox(),
       ]);
@@ -1090,7 +1091,7 @@ test.describe("commenting from the preview", () => {
   });
 
   test.describe("from the keyboard", () => {
-    // A drag aims at where the cursor band comes to rest, so it lands rather than glides.
+    // A drag aims at where the cursor's bar comes to rest, so it lands rather than glides.
     test.use({ reducedMotion: "reduce" });
 
     type Span = { top: number; bottom: number };
@@ -1102,8 +1103,8 @@ test.describe("commenting from the preview", () => {
         return r ? { top: r.top, bottom: r.bottom } : null;
       }, selector);
 
-    /** The rows' band: the visual selection's in visual mode, a composer's while it drafts. */
-    const selectedBand = (page: Page) => spanOf(page, PREVIEW_DRAG);
+    /** The held pane's span: over the visual selection, or a composer's rows while it drafts. */
+    const heldPaneSpan = (page: Page) => spanOf(page, HELD_GLASS);
 
     const plusButton = (page: Page) =>
       page.locator(PLAN_SURFACE).getByRole("button", { name: "Add a comment" });
@@ -1112,17 +1113,17 @@ test.describe("commenting from the preview", () => {
     const spans = (outer: Span | null, inner: Span, top = inner.top) =>
       outer !== null && Math.abs(outer.top - top) < 1 && Math.abs(outer.bottom - inner.bottom) < 1;
 
-    /** Whether the selection's band covers exactly the cursor band's rows, from `top`. */
-    async function bandsTheCursor(page: Page, top?: number): Promise<boolean> {
-      const cursor = await bandBox(page);
+    /** Whether the held pane covers exactly the cursor's line, or runs to it from `top`. */
+    async function coversCursorLine(page: Page, top?: number): Promise<boolean> {
+      const cursor = await cursorLineBox(page);
       return spans(
-        await selectedBand(page),
+        await heldPaneSpan(page),
         { top: cursor.y, bottom: cursor.y + cursor.height },
         top,
       );
     }
 
-    /** `g g j`: the cursor band on NEAR's first visual line. */
+    /** `g g j`: the cursor on NEAR's first visual line. */
     async function cursorToNear(page: Page, s: Seeded) {
       await page.keyboard.press("g");
       await page.keyboard.press("g");
@@ -1137,18 +1138,21 @@ test.describe("commenting from the preview", () => {
       const s = await seedPreview(daemon, page);
       await cursorToNear(page, s);
       await page.keyboard.press("V");
-      await expect.poll(() => bandsTheCursor(page)).toBe(true);
+      await expect.poll(() => coversCursorLine(page)).toBe(true);
       return s;
     }
 
-    async function bandBox(page: Page) {
-      const box = await previewCursor(page).boundingBox();
-      if (!box) throw new Error("the cursor band is not rendered");
-      return box;
+    /** The cursor's line, as tall as a pane over it alone: the bar stops 3px short of the
+     * line's ends, and a pane stands 2px past them. */
+    async function cursorLineBox(page: Page) {
+      const bar = await previewCursor(page).boundingBox();
+      const text = await page.locator(PLAN_PREVIEW).boundingBox();
+      if (!bar || !text) throw new Error("the cursor's bar is not rendered");
+      return { x: text.x, y: bar.y - 5, width: text.width, height: bar.height + 10 };
     }
 
     /** Drag from "Nearby" to 2px inside `box`'s right edge at its middle. */
-    const dragToBandEnd = (
+    const dragToLineEnd = (
       page: Page,
       s: Seeded,
       box: { x: number; y: number; width: number; height: number },
@@ -1172,58 +1176,53 @@ test.describe("commenting from the preview", () => {
       const label = await composerLabel(page).textContent();
       await closeComposer(page);
 
-      await dragToBandEnd(page, s, await bandBox(page));
+      await dragToLineEnd(page, s, await cursorLineBox(page));
       await expect(composerLabel(page)).toHaveText(label ?? "");
     });
 
-    test("a mouse comment opened in visual mode bands its composer's rows instead of the selection", async ({
+    test("a mouse comment opened in visual mode puts the held glass on its composer's rows instead of the selection", async ({
       daemon,
       page,
     }) => {
       const s = await visualAtNear(daemon, page);
-      const selected = await selectedBand(page);
-      if (!selected) throw new Error("the selection's band did not render");
+      const selected = await heldPaneSpan(page);
+      if (!selected) throw new Error("the selection's glass did not render");
 
       await clickWord(page, { text: "four", line: s.itemFour });
       await expect(composerLabel(page)).toHaveText(rowLabel([s.itemFour]));
       await page.mouse.move(1, 1);
 
-      await expect(page.locator(PREVIEW_DRAG)).toHaveCount(1);
+      await expect(page.locator(HELD_GLASS)).toHaveCount(1);
       const four = await wordRect(page, { text: "four", line: s.itemFour });
-      const band = await selectedBand(page);
-      expect(band !== null && band.top <= four.top && four.bottom <= band.bottom).toBe(true);
-      expect(band?.top).toBeGreaterThan(selected.bottom);
+      const pane = await heldPaneSpan(page);
+      expect(pane !== null && pane.top <= four.top && four.bottom <= pane.bottom).toBe(true);
+      expect(pane?.top).toBeGreaterThan(selected.bottom);
     });
 
-    test("V and j band the rows from the anchor's to the cursor's, with the bar beside them and the + on the cursor's row, and c comments on what a drag over them does", async ({
+    test("V and j hold the rows from the anchor's to the cursor's, with the + on the cursor's row, and c comments on what a drag over them does", async ({
       daemon,
       page,
     }) => {
       const s = await visualAtNear(daemon, page);
       await expect(hint(page)).toBeVisible();
-      const first = (await bandBox(page)).y;
+      const first = (await cursorLineBox(page)).y;
 
       await page.keyboard.press("j");
-      await expect.poll(async () => (await bandBox(page)).y).toBeGreaterThan(first);
-      await expect.poll(() => bandsTheCursor(page, first)).toBe(true);
-      const band = await selectedBand(page);
-      const bar = await spanOf(page, PREVIEW_DRAG_BAR);
-      if (!band || !bar) throw new Error("the selection's band or bar did not render");
-      expect(bar.top >= band.top && bar.bottom <= band.bottom).toBe(true);
-      expect(bar.bottom - bar.top).toBeGreaterThan((band.bottom - band.top) / 2);
-      const cursor = await bandBox(page);
+      await expect.poll(async () => (await cursorLineBox(page)).y).toBeGreaterThan(first);
+      await expect.poll(() => coversCursorLine(page, first)).toBe(true);
+      const cursor = await cursorLineBox(page);
       const plus = await plusButton(page).boundingBox();
       const plusMid = (plus?.y ?? 0) + (plus?.height ?? 0) / 2;
       expect(cursor.y <= plusMid && plusMid < cursor.y + cursor.height).toBe(true);
 
-      const box = await bandBox(page);
+      const box = await cursorLineBox(page);
       await page.keyboard.press("c");
       await expect(composerLabel(page)).toHaveText(/^Lines? /);
       const label = (await composerLabel(page).textContent()) ?? "";
       await expect(hint(page)).toHaveCount(0);
 
       await closeComposer(page);
-      await dragToBandEnd(page, s, box);
+      await dragToLineEnd(page, s, box);
       await expect(composerLabel(page)).toHaveText(label);
 
       await sendComment(page, "from the keys");
@@ -1241,14 +1240,14 @@ test.describe("commenting from the preview", () => {
       const s = await visualAtNear(daemon, page);
 
       await page.keyboard.press("Escape");
-      await expect(page.locator(PREVIEW_DRAG)).toHaveCount(0);
+      await expect(page.locator(HELD_GLASS)).toHaveCount(0);
       await expect(hint(page)).toHaveCount(0);
       await expect(previewCursor(page)).toHaveAttribute("data-line", String(s.near));
 
       await page.keyboard.press("V");
-      await expect.poll(() => bandsTheCursor(page)).toBe(true);
+      await expect.poll(() => coversCursorLine(page)).toBe(true);
       await page.keyboard.press("V");
-      await expect(page.locator(PREVIEW_DRAG)).toHaveCount(0);
+      await expect(page.locator(HELD_GLASS)).toHaveCount(0);
     });
 
     test("in visual mode the + comments on the selection, as c does", async ({ daemon, page }) => {

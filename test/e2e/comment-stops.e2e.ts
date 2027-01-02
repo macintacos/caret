@@ -3,7 +3,7 @@
 // lands on a line.
 //
 // What needs a real browser here: real keystrokes through the global dispatcher, the
-// focused card and line band as painted, the follow scroll over a card's measured box,
+// focused card and the line's bar as painted, the follow scroll over a card's measured box,
 // expanded cards, and real pointer hover. The pure half stays units: stop order, crossing
 // and neighbours in ui/src/lib/diffview/commentStops.test.ts, the cursor factories'
 // stepping in ui/src/state/planKeyboard.test.ts and ui/src/state/previewCursor.test.ts,

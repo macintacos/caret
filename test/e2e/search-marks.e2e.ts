@@ -12,7 +12,8 @@ import type { Page } from "@playwright/test";
 import { sourceToggle } from "@test/e2e/support/chrome.ts";
 import { colorDistance, contrast, highlightPaint, paintOver } from "@test/e2e/support/color.ts";
 import { expect, test } from "@test/e2e/support/fixtures.ts";
-import { openPlanForKeys, PLAN_PREVIEW, PREVIEW_DRAG } from "@test/e2e/support/source-view.ts";
+import { HELD_GLASS } from "@test/e2e/support/glass.ts";
+import { openPlanForKeys, PLAN_PREVIEW } from "@test/e2e/support/source-view.ts";
 import { bundledThemes } from "@test/support/theme.ts";
 
 // At 2x a glyph's stems are several pixels wide, so its core shows the text's own colour
@@ -31,7 +32,7 @@ const CURRENT_FROM_OTHER = 30;
 /** The text inside either match holds the body-text floor. */
 const TEXT_CONTRAST = 4.5;
 
-// The current match opens the first line, so the cursor's band lies under that line's chip;
+// The current match opens the first line, so the cursor's glass lies over that line's chip;
 // the table's header rides its pad's lit top.
 const PLAN = [
   "The first lantern sits beside a `lantern` chip.",
@@ -131,8 +132,8 @@ for (const theme of bundledThemes()) {
     });
   }
 
-  // `V`, then `/`, extends a selection to a match, so the current one lands under the
-  // preview's selection band and its cursor's, both drawn over the text.
+  // `V`, then `/`, extends a selection to a match, so the current one lands under the held
+  // glass.
   test(`the current match holds its text under a held selection, ${theme.id} preview`, async ({
     daemon,
     page,
@@ -152,19 +153,13 @@ for (const theme of bundledThemes()) {
     await expect
       .poll(() =>
         page.evaluate(
-          ([bands, name]) => {
+          ([pane, name]) => {
             const range = [...(CSS.highlights.get(name) ?? [])][0] as Range | undefined;
-            const box = range?.getBoundingClientRect();
-            const boxes = [...document.querySelectorAll(bands)].map((band) =>
-              band.getBoundingClientRect(),
-            );
-            return (
-              box !== undefined &&
-              boxes.length === 2 &&
-              boxes.every((band) => band.top <= box.top && band.bottom >= box.bottom)
-            );
+            const match = range?.getBoundingClientRect();
+            const glass = document.querySelector(pane)?.getBoundingClientRect();
+            return !!match && !!glass && glass.top <= match.top && match.bottom <= glass.bottom;
           },
-          [`${PREVIEW_DRAG}, [data-caret-preview-cursor]`, VIEWS.preview.current] as const,
+          [HELD_GLASS, VIEWS.preview.current] as const,
         ),
       )
       .toBe(true);

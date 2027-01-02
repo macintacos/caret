@@ -31,57 +31,14 @@ import {
   selectedLines,
   walkCursor,
 } from "@test/e2e/support/cursor.ts";
-import { bodyFiller, headedFillerPlan } from "@test/e2e/support/fixture-plan.ts";
+import { headedFillerPlan } from "@test/e2e/support/fixture-plan.ts";
 import { expect, test } from "@test/e2e/support/fixtures.ts";
-import {
-  openPlanForKeys,
-  PLAN_SURFACE,
-  parkedScrollTop,
-  probeColor,
-} from "@test/e2e/support/source-view.ts";
+import { openPlanForKeys, PLAN_SURFACE, parkedScrollTop } from "@test/e2e/support/source-view.ts";
 import { CURSOR_SCROLLOFF } from "@ui/src/lib/layout.ts";
 
 // Tall enough that G and the half-page jump actually scroll, with three headings
 // so ]]/[[ have distinct targets.
 const PLAN = headedFillerPlan(14);
-
-// A plan with a fenced code block. The fence and its lines join with single
-// newlines (one string) so reflow on ingest keeps them a contiguous block; the
-// block is inset into the plan with the usual blank-line separators.
-const CODE_BLOCK = [
-  "```ts",
-  ...Array.from({ length: 6 }, (_, i) => `const value${i + 1} = compute(${i + 1});`),
-  "```",
-].join("\n");
-const PLAN_WITH_CODE = [
-  "# Alpha",
-  bodyFiller("Alpha", 14),
-  "## Bravo",
-  CODE_BLOCK,
-  bodyFiller("Bravo", 14),
-  "",
-].join("\n\n");
-
-// A banded code row's fill: 7% toward ink off the pane's floor, as a table row's.
-const PANE_BAND = "color-mix(in lab, var(--table-floor), var(--ink) 7%)";
-
-/** A code line's gutter cell fill, and the fill of any strip it paints across the seam to
- * the block's card (null when it paints none). */
-function gutterBand(page: Page, line: number) {
-  return page.locator(`.diffview [data-gutter] [data-column-number="${line}"]`).evaluate((el) => {
-    const strip = getComputedStyle(el, "::before");
-    return {
-      fill: getComputedStyle(el).backgroundColor,
-      strip: strip.content === "none" ? null : strip.backgroundColor,
-    };
-  });
-}
-
-// The cursor marker's gutter cell — SourceView also tags it data-caret-cursor,
-// alongside the content cell cursor.ts reads. Playwright's CSS engine pierces the
-// library's open shadow root, so a plain descendant selector reaches it.
-const cursorBar = (page: Page) =>
-  page.locator(".diffview [data-gutter] [data-column-number][data-caret-cursor]");
 
 // Where a scroll PARKED the cursor row: its top as a fraction of the scroller's
 // height. This is what tells the top-parked shared jump (]]/[[, the breadcrumb
@@ -94,10 +51,7 @@ const relTop = (page: Page) =>
     return (row.top - view.top) / view.height;
   }, PLAN_SURFACE);
 
-test("j/k place and step the cursor, it reads as distinct, and Esc leaves it placed", async ({
-  daemon,
-  page,
-}) => {
+test("j/k place and step the cursor, and Esc leaves it placed", async ({ daemon, page }) => {
   await openPlanForKeys(page, daemon, PLAN);
 
   await expect(cursor(page)).toHaveCount(0);
@@ -110,11 +64,6 @@ test("j/k place and step the cursor, it reads as distinct, and Esc leaves it pla
   await expectCursorLine(page, start + 1);
   await page.keyboard.press("k");
   await expectCursorLine(page, start);
-
-  // The cursor's gutter cell carries the left-bar treatment (a box-shadow the
-  // plain and hovered rows never get) — the visual distinction from the hover-+.
-  const boxShadow = await cursorBar(page).evaluate((el) => getComputedStyle(el).boxShadow);
-  expect(boxShadow).not.toBe("none");
 
   // Esc never clears the cursor (EXC-834): with no composer open and no visual
   // selection there is nothing to clear, so the reader keeps their place. Mash it.
@@ -239,73 +188,6 @@ test("holding j keeps the cursor on-screen and follows it, never yanking it to t
   // It rides in the lower part of the scroller (the scrolloff band), not parked
   // at the top: the view scrolls WITH the cursor instead of jumping it upward.
   expect(await relTop(page)).toBeGreaterThan(0.4);
-});
-
-test("the focused-line cursor bands a code row in its pane, the gutter marked by its bar alone", async ({
-  daemon,
-  page,
-}) => {
-  await openPlanForKeys(page, daemon, PLAN_WITH_CODE);
-
-  // The fenced code rows (data-code-line is applied after render).
-  const codeCells = page.locator(".diffview [data-content] [data-line][data-code-line]");
-  await expect(codeCells.first()).toBeAttached();
-  const codeLines = new Set<number>();
-  for (const cell of await codeCells.all()) {
-    const n = Number(await cell.getAttribute("data-line"));
-    if (Number.isFinite(n)) codeLines.add(n);
-  }
-  expect(codeLines.size).toBeGreaterThan(1);
-
-  // Walk the cursor down by keyboard only (so it is NEVER selected — selection is
-  // amber and would mask the neutral cursor band) until it lands on a code line.
-  await page.keyboard.press("g");
-  await page.keyboard.press("g");
-  let onCode = -1;
-  for (let i = 0; i < 300 && onCode < 0; i++) {
-    const line = Number(await cursor(page).getAttribute("data-line"));
-    if (codeLines.has(line)) onCode = line;
-    else await page.keyboard.press("j");
-  }
-  expect(codeLines.has(onCode)).toBe(true);
-
-  // The cursor'd code row's content cell carries the pane's band, a step off its floor —
-  // the highlight reaches the code, not just the gutter.
-  const bandBg = await page
-    .locator(`.diffview [data-content] [data-line="${onCode}"]`)
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bandBg).toBe(await probeColor(page, PANE_BAND));
-
-  // The band stays in the block's frame: the gutter cell keeps a resting line's fill and
-  // paints no strip toward the card, leaving the bar to mark the row.
-  const resting = [...codeLines].find((n) => n !== onCode) ?? Number.NaN;
-  expect(await gutterBand(page, onCode)).toEqual(await gutterBand(page, resting));
-});
-
-test("hovering a code row bands it as the cursor does", async ({ daemon, page }) => {
-  await openPlanForKeys(page, daemon, PLAN_WITH_CODE);
-
-  const codeCells = page.locator(".diffview [data-content] [data-line][data-code-line]");
-  await expect(codeCells.first()).toBeAttached();
-  const codeLines: number[] = [];
-  for (const cell of await codeCells.all()) {
-    const n = Number(await cell.getAttribute("data-line"));
-    if (Number.isFinite(n)) codeLines.push(n);
-  }
-  expect(codeLines.length).toBeGreaterThan(1);
-  const hovered = codeLines[Math.floor(codeLines.length / 2)] ?? Number.NaN;
-
-  await page.locator(`.diffview [data-content] [data-line="${hovered}"]`).hover();
-  // Web-first: wait for the library to flag the row hovered before reading colors.
-  await expect(
-    page.locator(`.diffview [data-content] [data-line="${hovered}"][data-hovered]`),
-  ).toBeAttached();
-
-  // The pane's band, the cursor's own, so hover and cursor read consistently.
-  const contentBg = await page
-    .locator(`.diffview [data-content] [data-line="${hovered}"]`)
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(contentBg).toBe(await probeColor(page, PANE_BAND));
 });
 
 test.describe("zz / zt / zb", () => {

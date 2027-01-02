@@ -62,7 +62,7 @@ Only the renderer module changes; public interfaces stay frozen.
 `;
 
 /** `count` short, distinguishable filler lines under `label`, joined by blank lines. */
-export const bodyFiller = (label: string, count: number) =>
+const bodyFiller = (label: string, count: number) =>
   Array.from({ length: count }, (_, i) => `${label} body line ${i + 1}.`).join("\n\n");
 
 /** A three-heading plan (Alpha/Bravo/Charlie), `linesPerSection` `bodyFiller` lines

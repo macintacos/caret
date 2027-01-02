@@ -9,7 +9,7 @@
 import type { Page } from "@playwright/test";
 
 import { sourceToggle } from "@test/e2e/support/chrome.ts";
-import { PREVIEW_BAND, previewCursor } from "@test/e2e/support/cursor.ts";
+import { previewCursor } from "@test/e2e/support/cursor.ts";
 import { expect, test } from "@test/e2e/support/fixtures.ts";
 import {
   awaitPlanReadyForKeys,
@@ -151,7 +151,10 @@ test("every match is highlighted and the current one apart", async ({ daemon, pa
   await expect.poll(async () => (await currentSpot(page))?.at).not.toBe(first);
 });
 
-test("n / N land the band on the match's visual line, with smartcase", async ({ daemon, page }) => {
+test("n / N land the cursor on the match's visual line, with smartcase", async ({
+  daemon,
+  page,
+}) => {
   await page.setViewportSize({ width: 420, height: 900 });
   await openPlanForKeys(page, daemon, PLAN);
   const gadgetLines = [
@@ -166,19 +169,19 @@ test("n / N land the band on the match's visual line, with smartcase", async ({ 
   await search(page, "gadget", 3);
   await page.keyboard.press("Enter");
 
-  const expectBandOnCurrent = async () => {
+  const expectCursorOnCurrent = async () => {
     const { current: index } = await counter(page);
     await expect(previewCursor(page)).toHaveAttribute("data-line", String(gadgetLines[index - 1]));
     await expect
       .poll(async () => {
         const spot = await currentSpot(page);
-        const band = await page.locator(PREVIEW_BAND).boundingBox();
-        return !!spot && !!band && spot.mid > band.y && spot.mid < band.y + band.height;
+        const inkBar = await previewCursor(page).boundingBox();
+        return !!spot && !!inkBar && spot.mid > inkBar.y && spot.mid < inkBar.y + inkBar.height;
       })
       .toBe(true);
   };
 
-  await expectBandOnCurrent();
+  await expectCursorOnCurrent();
   await page.keyboard.press("n");
   await expect.poll(async () => (await counter(page)).current).toBe(2);
   // The second match ends a 90-column source line, so at 420px it sits on that line's
@@ -190,13 +193,13 @@ test("n / N land the band on the match's visual line, with smartcase", async ({ 
     [PLAN_PREVIEW, gadgetLines[1]] as const,
   );
   await expect.poll(async () => (await currentSpot(page))!.mid).toBeGreaterThan(markerBottom);
-  await expectBandOnCurrent();
+  await expectCursorOnCurrent();
   await page.keyboard.press("n");
   await expect.poll(async () => (await counter(page)).current).toBe(3);
-  await expectBandOnCurrent();
+  await expectCursorOnCurrent();
   await page.keyboard.press("N");
   await expect.poll(async () => (await counter(page)).current).toBe(2);
-  await expectBandOnCurrent();
+  await expectCursorOnCurrent();
 });
 
 test("a code match still resolves to its token after the highlighter runs", async ({
