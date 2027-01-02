@@ -3,6 +3,52 @@
 Every caret release, newest first, as its
 [GitHub Release](https://github.com/macintacos/caret/releases) describes it.
 
+## v1.12.0
+
+Released 2027-01-02 ·
+[GitHub release](https://github.com/macintacos/caret/releases/tag/v1.12.0)
+
+caret 1.12.0 opens a plan with its working detail folded, marks the plan's lines with one
+pane of glass on every device, and fits the review page to an iPhone Duo. It also fixes a
+bug that could wipe a review's saved comments when the review opened with an unsent draft.
+
+### Added
+
+- Folded working detail. When a plan marks where the detail for whoever carries it out
+    starts, the review opens with that part folded under a **Show detail** button. Press
+    `f`, or click or tap the button, to show or hide it. The button says how many
+    sections, lines, comments and unsent drafts are inside, and whether that part changed
+    since the last version. Going to a hidden heading, comment or search match opens it.
+    To mark a plan, put a horizontal rule directly above a paragraph that is all italic. A
+    plan without the mark opens as before.
+- A layout for the iPhone Duo, folded or open, upright or sideways. **Approve** and
+    **Request changes** are at the bottom of the page, and the `…` menu beside them holds
+    **Reject** and every way to approve. With the phone open and sideways, the outline
+    stands beside the plan, and a file you open takes the right half, up to the fold.
+- Commenting by touch on an iPhone Duo. One line of the plan is always current: swipe to
+    move it, and tap it or its **+** to comment. To select several lines, touch and hold,
+    then drag, or use **Select lines** in the `…` menu. Because a hold selects lines, the
+    plan's text can't be selected by touch there.
+
+### Changed
+
+- A clear pane of glass marks the line you are on, in the preview and the source view.
+    It follows the mouse or the keyboard, whichever you used last, and replaces the
+    colored bands and row tints.
+- When you select several lines, one amber pane covers all of them, across headings,
+    tables and code blocks. The comment box lines up with the pane and sits right under
+    it.
+- In the source view, the bar beside commented lines is thinner and stands at the plan's
+    edge.
+
+### Fixed
+
+- Opening a review that has an unsent draft no longer wipes its saved comments and
+    general comment. The page kept showing them, so the loss only appeared after a reload.
+- Switching between reviews no longer risks saving one review's comments onto the other.
+
+**Full Changelog**: https://github.com/macintacos/caret/compare/v1.11.6...v1.12.0
+
 ## v1.11.6
 
 Released 2026-12-27 ·
