@@ -12,6 +12,25 @@ either view of the plan:
 - With the keyboard, press `V` to select whole lines, then `c` to comment on the lines
     the cursor or selection covers.
 
+On an iPhone Duo, one line of the plan is always marked as the current line, with a **+**
+beside it. To change which line is current, swipe the plan or tap another line. Then:
+
+- To comment on the current line, tap it or its **+**.
+- To select several lines, touch and hold the first one, drag to the last one and lift
+    your finger.
+- To select lines without holding, tap **Select lines** in the `…` menu. The selection
+    starts at the current line.
+
+While lines are selected, **Comment** and **Cancel** show over the plan, and the current
+line is the selection's moving end:
+
+- To make the selection longer or shorter, swipe, or tap the line it should end on. That
+    line can be inside the selection.
+- To comment on the selection, tap **Comment**, the current line or its **+**.
+- To drop the selection, tap **Cancel**.
+
+Text in the plan can't be selected by touch on a Duo.
+
 After you submit a comment with `⌘↵`, the cursor rests on it.
 
 With the cursor on a comment:
@@ -156,6 +175,9 @@ then click **Comment**.
 
 In a window under 960px wide, **Reject** and **Request changes** move into the `…` menu
 beside **Approve**. Under 640px, which includes most phones, **Approve** joins them.
+
+On an iPhone Duo, **Approve** and **Request changes** are at the bottom of the page. The
+`…` menu beside them holds **Reject** and every way to approve.
 
 ## Next steps
 

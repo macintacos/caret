@@ -133,6 +133,57 @@ Open items first, then the log, newest first.
   paints the waiting plan as an inverse `warning` fill with a 🥕 emoji. Either align it
   with the 2026-11-05 OpenCode decision or record why the two hosts differ.
 
+## 2027-01-01: a pane of glass marks an iPhone Duo's current line
+
+The line first took the line cursor's look: a grey band from edge to edge with an ink bar
+at its left. The user asked for a mark that sits above the text instead, like a thin piece
+of glass laid on the page to guide the reader. What it looks like is in
+[`patterns.md` § On an iPhone Duo](patterns.md#on-an-iphone-duo).
+
+- **The line being read stays sharp.** Only the pane's rim blurs, because blurred glass
+  over the line would hide the text it marks.
+- **It has a faint tint.** Glass with none looked like an empty text field on light paper.
+  The user chose this tint over a darker one, which was easier to spot but lowered the
+  contrast of the text under it further.
+- **It has no reflection.** A streak of light across the pane washed out the words under
+  it.
+- **It has no thick bevel.** A bright ring inside the edge made it look like a button.
+
+## 2026-12-31: a finger controls the plan's current line on an iPhone Duo
+
+The user asked that a finger control the current line, as in another of the user's
+projects, a file tree, with scrolling and its animations rethought to fit. What it does is
+in [`patterns.md` § On an iPhone Duo](patterns.md#on-an-iphone-duo).
+
+- **The page moves under the line.** Two builds were compared in Safari on the simulator:
+  "Page moves under the line", and "Thumb moves the line", where the line followed the
+  finger and the plan scrolled near an edge. The user picked the first from recordings of
+  both.
+- **The browser scrolls.** A swipe keeps Safari's own momentum and bounce, because caret
+  only draws the line over it.
+- **It costs text selection in the plan,** because a hold selects lines.
+- **It costs about 30px of the preview's width,** for the "+" beside the line.
+
+## 2026-12-31: the review page has its own layout on an iPhone Duo
+
+The user asked for a better review page on both of the phone's screens, with no change on
+any other device. What it does is in
+[`patterns.md` § On an iPhone Duo](patterns.md#on-an-iphone-duo).
+
+- **The gate is the device, not the window.** A width or height query would also match a
+  small desktop window or another phone. The Duo's screen size matches in every pose, and
+  no other iPhone or iPad has it.
+- **The bottom bar doesn't hide on scroll.** The verdicts would move out from under the
+  thumb, and come back over the text being read.
+- **Two verdicts show, not three.** Three keys and the tally don't fit 382px. Reject takes
+  one more tap, as it does on every phone.
+- **The layout doesn't read the fold's angle.** Safari has no posture or segment query
+  turned on, so the fold is taken to be the middle of the open screen.
+- **Other touch devices share the code behind two faults fixed here.** A fast flick opened
+  a comment on the Duo, and under 960px the header has no button for the outline, so a
+  touch device with no keyboard can't open it. The user limited this change to the Duo, so
+  both stay as they were elsewhere.
+
 ## 2026-12-31: a plan's working detail opens folded
 
 The review page opens with a plan's working detail folded, so a reviewer starts on the one

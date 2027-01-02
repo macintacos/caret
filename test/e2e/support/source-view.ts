@@ -741,6 +741,12 @@ export function rowStarts(page: Page, line: number): Promise<string[]> {
  * ui/src/lib/planPlace.ts), after which it re-takes the reader's place. */
 const PAST_SCROLL_SETTLE_MS = 250;
 
+/** Waits past the rewrap hold's settle, counted from now. */
+export async function pastScrollSettle(page: Page): Promise<void> {
+  const t0 = await page.evaluate(() => performance.now());
+  await page.waitForFunction((t) => performance.now() > t, t0 + PAST_SCROLL_SETTLE_MS);
+}
+
 /** Wheels the plan to about its middle, waits for the scroll to stop, then waits past the
  * rewrap hold's settle so the hold has taken the place there. */
 export async function scrollPlanToMiddle(page: Page): Promise<void> {
@@ -754,8 +760,7 @@ export async function scrollPlanToMiddle(page: Page): Promise<void> {
     () => scroller.evaluate((el) => el.scrollTop),
     (scrollTop) => scrollTop > half / 2,
   );
-  const t0 = await page.evaluate(() => performance.now());
-  await page.waitForFunction((t) => performance.now() > t, t0 + PAST_SCROLL_SETTLE_MS);
+  await pastScrollSettle(page);
 }
 
 /** Records the text point at the app's reading zone, just inside the first paragraph's

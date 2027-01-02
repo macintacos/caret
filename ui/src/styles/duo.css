@@ -1,0 +1,261 @@
+/* The iPhone Duo, a folding phone. Every rule here hangs on the mark lib/duo.ts puts on the
+   page, so no other device takes one; duo.test.ts holds that. */
+
+/* ----- The bottom bar ----- */
+
+/* The verdict stands at the screen's foot in every pose, under the thumb that holds the
+   phone. Upright and open, the bar clears the home bar Safari draws over the page's foot;
+   sideways, the bar's two halves leave it the middle, because the height is dear there. */
+:root[data-duo] {
+  --verdict-h: 2.25rem;
+  --duo-foot: 0px;
+  --status-bar-h: calc(
+    var(--verdict-h) + var(--well-top) + var(--well-foot) + 0.5rem + var(--duo-foot)
+  );
+}
+@media (orientation: portrait) {
+  :root[data-duo] {
+    --duo-foot: calc(env(safe-area-inset-bottom) / 2);
+  }
+}
+
+/* Placed in the shell, which fills the window: after a turn, Safari can draw a `fixed` bar
+   where the old width put it until the next tap. */
+:root[data-duo] .topbar {
+  position: static;
+}
+:root[data-duo] .topbar .actions {
+  position: absolute;
+  right: var(--pane-gap);
+  bottom: calc(var(--duo-foot) + 0.25rem);
+}
+:root[data-duo] .topbar .actions :is(.request, .overflow-trigger),
+:root[data-duo] .topbar .actions .approve-slot {
+  display: inline-flex;
+  opacity: 1;
+  transform: none;
+}
+:root[data-duo] .topbar .actions button {
+  position: relative;
+  height: var(--verdict-h);
+}
+/* A press counts over the bar's whole height. */
+:root[data-duo] .topbar .actions button::after {
+  content: "";
+  position: absolute;
+  inset: -0.35rem 0;
+}
+/* The menu leads the bar and holds the verdicts that don't show in it: Reject and every
+   way to approve. The tally beside it already counts the comments. */
+:root[data-duo] .topbar .actions .overflow-trigger {
+  order: -1;
+  width: var(--verdict-h);
+}
+:root[data-duo] .topbar .actions :is(.reject, .split-toggle, .count),
+:root[data-duo] .overflow-request {
+  display: none;
+}
+:root[data-duo] .topbar .actions .split-primary {
+  padding-inline: 0.75rem;
+  border-radius: var(--key-radius);
+  /* A longer way to approve wraps onto two lines rather than run over the rest of the row.
+     It always shows whole, because the confirm dialog doesn't name it. */
+  max-width: 7.75rem;
+  line-height: 1.1;
+  text-align: left;
+  white-space: normal;
+}
+/* Open and sideways, the row has room for it on one line. */
+@media (min-width: 640px) and (orientation: landscape) {
+  :root[data-duo] .topbar .actions .split-primary {
+    max-width: none;
+    white-space: nowrap;
+  }
+}
+:root[data-duo] .overflow-approve {
+  display: flex;
+}
+:root[data-duo] .overflow-approve-sep {
+  display: block;
+}
+
+/* Closed, the row has no room for a two-digit tally and every icon. */
+@media (max-width: 479px) {
+  :root[data-duo] .topbar .actions :is(.request, .approve, .split-primary) .icon {
+    display: none;
+  }
+  :root[data-duo] .topbar .actions .split-primary {
+    max-width: 6.25rem;
+    padding-inline: 0.5rem;
+  }
+}
+/* Closed either way, nor is there room for the tally's word beside "offline", so a screen
+   reader alone gets it. */
+@media (max-width: 639px) {
+  :root[data-duo] .status-strip:has(.offline) .comments-toggle .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+:root[data-duo] .status-bar {
+  display: flex;
+  gap: 0.75rem;
+  padding-bottom: var(--duo-foot);
+}
+:root[data-duo] .status-bar > .version-badge,
+:root[data-duo] .status-bar .kbd-help-well,
+:root[data-duo] .status-strip > :not(.comments-toggle, .offline) {
+  display: none;
+}
+:root[data-duo] .status-bar-end {
+  flex: none;
+  order: -1;
+}
+:root[data-duo] .status-bar .comments-toggle {
+  font-size: var(--text-xs);
+}
+:root[data-duo] .status-bar .comments-toggle::after {
+  inset: -1rem -0.3rem;
+}
+:root[data-duo] .status-bar .cwd {
+  flex: 0 1 auto;
+  max-width: 13rem;
+}
+/* "offline" pushes the path toward the verdicts. */
+:root[data-duo] .status-bar:has(.offline) .cwd {
+  max-width: 10rem;
+}
+@media (max-width: 639px) {
+  :root[data-duo] .status-bar .cwd {
+    display: none;
+  }
+}
+
+/* While the reader types in the plan's pane or the outline column, the keyboard covers half
+   the screen, and the bar gives the plan its room. lib/duoTyping.ts says when. */
+:root[data-duo][data-typing] .status-bar,
+:root[data-duo][data-typing] .topbar .actions {
+  display: none;
+}
+
+/* The comments list opens above the tally that opens it. */
+@media (min-width: 640px) {
+  :root[data-duo] .comment-navigator {
+    right: auto;
+    left: 0.7rem;
+  }
+}
+
+/* ----- Closed and sideways ----- */
+
+/* The page is 368px tall, so the top bar joins the bottom one and the plan takes its row. */
+@media (max-width: 639px) and (orientation: landscape) {
+  :root[data-duo] .shell {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  :root[data-duo] .shell > :not(.topbar, .status-bar) {
+    grid-column: 1 / -1;
+  }
+  :root[data-duo] .shell > .plan-body {
+    margin-top: var(--pane-gap);
+  }
+  :root[data-duo] .shell > .status-bar {
+    grid-area: 4 / 1;
+  }
+  :root[data-duo] .shell > .topbar {
+    grid-area: 4 / 2;
+    gap: 0.5rem;
+    padding-block: 0;
+  }
+  :root[data-duo] .topbar .actions {
+    position: static;
+  }
+  :root[data-duo] .topbar .lead {
+    --lead-min: 4rem;
+  }
+  /* The room left holds a few letters of the title at most, so the switcher keeps its count
+     and arrow alone. Its menu shows the titles. */
+  :root[data-duo] .topbar .switcher-trigger .title {
+    display: none;
+  }
+  :root[data-duo] .topbar .lead > :not(.switcher-tray, .switcher) {
+    display: none;
+  }
+  :root[data-duo] .topbar .actions + .bell-slot {
+    margin-left: 0;
+  }
+  :root[data-duo][data-typing] .shell > .topbar {
+    display: none;
+  }
+}
+
+/* ----- The plan's header ----- */
+
+/* Closed, the outline key takes the room the trail's first crumb needs, so below the top
+   level that crumb and its chevron go. The outline beside it leads to the same heading. */
+@media (max-width: 479px) {
+  :root[data-duo] .plan-breadcrumbs .crumb-item:first-child:not(:last-child) {
+    display: none;
+  }
+  /* Out of flow rather than gone, because the bar measures its first chevron to decide how
+     many levels fit. */
+  :root[data-duo] .plan-breadcrumbs .crumb-item:first-child + [data-slot="breadcrumb-separator"],
+  :root[data-duo] .plan-breadcrumbs .crumb-marker.elided + [data-slot="breadcrumb-separator"] {
+    position: absolute;
+    visibility: hidden;
+  }
+}
+
+/* ----- The outline ----- */
+
+/* Closed and sideways, the outline's float is taller than the plan. */
+:root[data-duo] .outline-float {
+  max-height: min(27rem, var(--bits-popover-content-available-height));
+}
+
+/* ----- The current line ----- */
+
+/* The pane of glass that marks it, in ReadingLine.svelte. Light paper needs the tint too,
+   because clear glass on it looks like an empty text field. */
+:root[data-duo] {
+  --glass-tint: color-mix(in lab, var(--ink) 11%, transparent);
+  --glass-edge:
+    inset 0 0.5px 0 rgb(255 255 255 / 0.4), inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+    0 0 0 0.5px rgb(0 0 0 / 0.9);
+  --glass-cast: 0 1px 2px rgb(0 0 0 / 0.6), 0 4px 8px -3px rgb(0 0 0 / 0.7);
+}
+:root[data-duo][data-theme="light"] {
+  --glass-tint: color-mix(in lab, var(--ink) 5%, transparent);
+  --glass-edge:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 0 0 0.5px color-mix(in lab, var(--ink) 30%, transparent);
+  --glass-cast: 0 1px 1px rgb(0 0 0 / 0.08), 0 3px 7px -1px rgb(0 0 0 / 0.16);
+}
+
+/* The "+" stands in the lane a phone's preview otherwise gives back to the text. */
+:root[data-duo] .plan-preview {
+  --start: var(--lane);
+}
+/* In the source view it stands before the line's number. ReadingLine.svelte ends it at 28.5px. */
+:root[data-duo] .diff-plan[data-reading] {
+  --caret-number-lead: 32px;
+  /* Room for the pane's rim and the ring around it above the first line. */
+  --caret-header-gap: 3px;
+}
+/* A hold selects lines, so Safari raises no menu. planTouch.ts keeps it from selecting text. */
+:root[data-duo] .diff-plan[data-reading] :is(.plan-preview, .diffview) {
+  -webkit-touch-callout: none;
+}
+/* A comment in the source view stands inside the view. */
+:root[data-duo] .diff-plan[data-reading] [data-annotation-slot] {
+  -webkit-touch-callout: default;
+}
+/* ReadingLine.svelte sets how far past the last line the plan scrolls. */
+:root[data-duo] .diff-plan[data-reading]::after {
+  content: none;
+}

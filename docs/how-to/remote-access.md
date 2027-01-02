@@ -76,7 +76,8 @@ Open the link once on each device. It sets a cookie that keeps the device logged
 link is a secret: anyone holding it can log in.
 
 On most phones, **Approve**, **Request changes** and **Reject** are in the `…` menu at the
-top right.
+top right. On an iPhone Duo, **Approve** and **Request changes** are at the bottom of the
+page, folded or open. The `…` menu beside them holds **Reject** and every way to approve.
 
 `caret login-link` reads `config.toml` and the token file, not the running background
 service, so its link works only once the background service has restarted.

@@ -174,6 +174,7 @@
   // plan to a navigated comment's line; undefined until the source view paints.
   let showComments = $state(false);
   let revealLine = $state<((line: number, side?: DiffSide) => void) | undefined>();
+  let selectLines = $state.raw<(() => void) | undefined>();
   let revealCommentAt = $state<((target: RevealTarget) => void) | undefined>();
   // The approve variant a pending-comment guard is holding: the mode the reviewer
   // chose, parked until they confirm or divert. Null = no guard open.
@@ -840,6 +841,7 @@
     {onApprove}
     onRequestChanges={() => (showDialog = true)}
     {onReject}
+    onSelectLines={selectLines}
     onOpenSettings={openSettings}
     {showShortcutHints}
     {updatePending}
@@ -882,6 +884,7 @@
       onDeleteAnnotation={autosave.deleteAnnotation}
       onFocusStop={autosave.focusStop}
       onExposeReveal={(r) => (revealLine = r)}
+      onExposeSelectLines={(s) => (selectLines = s)}
       onExposeRevealComment={(r) => (revealCommentAt = r)}
       onCompareChange={(r) => (compareRange = r)}
       {reviewContext}

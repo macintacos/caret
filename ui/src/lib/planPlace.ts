@@ -6,6 +6,7 @@ import { indexAtReadingZone, parkAt, SCROLL_TAKEOVER_SLOP } from "$lib/diffview/
 import { shownCount } from "$lib/foldStart.ts";
 import type { SourceSpan } from "$lib/planMarkdown.ts";
 import type { TextPoint } from "$lib/planSourceMap.ts";
+import { type Schedule, schedule } from "$lib/schedule.ts";
 
 /** The index of the block holding 1-based `line`: a line in a gap takes the next
  * block, a line past the end the last, and no blocks gives null. */
@@ -109,14 +110,6 @@ export interface RewrapHold {
   /** The client-space top of `point`'s visual line at the current layout, or null. */
   lineTop: (point: TextPoint) => number | null;
 }
-
-/** setTimeout-shaped: runs `fn` after `ms` and returns its cancel. */
-type Schedule = (fn: () => void, ms: number) => () => void;
-
-const schedule: Schedule = (fn, ms) => {
-  const id = setTimeout(fn, ms);
-  return () => clearTimeout(id);
-};
 
 /** How long (ms) scrolling must stop before the rewrap hold re-takes the place. */
 const SCROLL_SETTLE_MS = 100;

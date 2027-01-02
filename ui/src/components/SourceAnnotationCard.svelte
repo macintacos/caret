@@ -33,6 +33,8 @@
     onFocus: (id: string) => void;
     onEdit: (id: string, comment: string) => void;
     onDelete: (id: string) => void;
+    /** An edit opened. Returns what its close calls. */
+    onEditing?: () => () => void;
     /** The review being commented on, forwarded to the edit-mode composer. */
     reviewContext?: ReviewContext;
     /** Hands the parent this card's keyboard handle on mount. */
@@ -46,6 +48,7 @@
     onFocus,
     onEdit,
     onDelete,
+    onEditing,
     reviewContext,
     register,
     showCaps = false,
@@ -58,6 +61,7 @@
   // Editing reuses SourceComposer (mode="edit"); implies expanded.
   let editing = $state(false);
   let confirming = $state(false);
+  $effect(() => (editing ? onEditing?.() : undefined));
 
   $effect(() =>
     register?.(annotation.id, {

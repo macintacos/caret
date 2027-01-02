@@ -70,6 +70,10 @@ const CARET_OVERRIDES = `
      together, so they share one named value rather than coupled literals. */
   :host { --caret-seam: 20px; }
   [data-content] { padding-inline-start: var(--caret-seam); }
+  /* styles/duo.css widens the room before a line's number; 2ch is the library's own. */
+  [data-column-number] { padding-left: var(--caret-number-lead, 2ch); }
+  /* styles/duo.css parts the header from the first line. */
+  [data-diffs-header] { margin-bottom: var(--caret-header-gap, 0); }
   /* Four more of the same kind, one level down (EXC-865).
 
      --caret-card-inset is how far the content column's own indented surfaces sit in from

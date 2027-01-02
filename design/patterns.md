@@ -836,9 +836,10 @@ On a touch device of any size, a new control follows these rules:
 - **Hover look:** put it inside `@media (hover: hover)`, because iOS keeps `:hover` on
   whatever was tapped last.
 
-On a phone, the preview's left padding matches its right, because a tap on a line adds a
-comment. With a mouse, the left side is wider, because the "+" that adds a comment shows
-there on hover.
+On any phone but an iPhone Duo, the preview's left padding matches its right, because a
+tap on a line adds a comment. On a Duo the left side is wider, because the "+" stands
+there. With a mouse it is wider too, because the "+" that adds a comment shows there on
+hover.
 
 On a touch device, a dialog takes focus itself rather than giving it to its text field,
 because focusing the field would open the on-screen keyboard over the dialog's keys.
@@ -847,6 +848,65 @@ The page's background is `--body`, the colour of the bars, because Safari shows 
 background behind Safari's own buttons.
 
 `narrow-regression.e2e.ts` tests the phone layout at 382×580.
+
+### On an iPhone Duo
+
+A Duo folds. Safari leaves the page 382×580 closed, 594×368 closed and sideways, 669×819
+open, and 951×537 open and sideways. `ui/src/lib/duo.ts` recognises one by its screen
+size, which Safari reports the same in every pose, and sets `data-duo` on the root. Every
+Duo style is in `ui/src/styles/duo.css` and starts with that attribute, so no other device
+takes one.
+
+- **The verdicts are at the bottom** in every pose, where the thumb that holds the phone
+  reaches them. Approve and Request changes show. The `…` menu beside them holds Reject
+  and every way to approve. The comment tally shares their row.
+- **A longer way to approve wraps onto two lines** in its key, because the confirm dialog
+  doesn't name it. Open and sideways it fits on one.
+- **The bottom bar leaves out** the build tag, the shortcuts key, the version and the
+  count of lines commented on. The path shows only while the phone is open. The live light
+  shows only when the connection is lost.
+- **Nothing to press lies under the home bar,** the line iOS draws over the foot of an
+  open screen. Upright, the bottom bar stands clear of it. Sideways, the bar leaves its
+  middle empty instead, because height is short there.
+- **While the reader types** in the plan's pane or the outline column, the bottom bar
+  hides, because the keyboard takes half the screen.
+- **Closed and sideways, one row holds both bars,** at the bottom. The review switcher
+  shows its count and arrow without the plan's title.
+- **Closed, the breadcrumb drops its first heading** once the trail has a deeper one. The
+  outline key beside it leads to that heading.
+- **The outline opens from a key in the plan's header** and doesn't focus its filter, so
+  no keyboard covers the list. Open and sideways it stands beside the plan instead. A tap
+  on the plan's text that closes the outline does nothing else.
+- **Open and sideways, a file takes half the screen,** so the plan and the file meet at
+  the fold. The outline column leaves while the file is open.
+- **One line is always current,** marked from the first paint by a thin pane of glass with
+  a "+" at its left end. The pane rests 40% of the way down the plan, and a swipe moves
+  the plan under it. Near the plan's start it rises to meet the first line, and room under
+  the plan lets the last line come up to it.
+- **The pane lies on the text and is no part of it.** It stands clear of the plan's edges
+  and a little taller than its line, with a lit edge and a low shadow. Its rim blurs what
+  passes under it, and its middle stays clear to read. Selected lines keep their amber
+  band under it. Its tint is the theme's `--ink`, kept faint because it lies over the text
+  and lowers its contrast. Over a selection, links, line numbers and some code colors
+  already fall below 4.5:1. The values are the `--glass-*` tokens in `duo.css`.
+- **A tap on the current line or its "+" comments.** A tap on any other line, the next one
+  included, brings that line to the pane instead, so a comment never opens on a line the
+  reader didn't see marked.
+- **Hold and drag selects lines.** A chip over the plan then shows their count, with
+  Cancel and Comment. Lifting the finger doesn't comment.
+- **While lines are selected, the current line is the selection's moving end.** A swipe
+  moves it, and so does a tap on any other line, inside the selection or outside. A tap on
+  the current line, its "+" or Comment on the chip opens a comment on the whole selection.
+- **Every gesture has a control that does the same:** the "+" comments, Select lines in
+  the `…` menu starts a selection, and the chip ends it.
+- **The line settles when the plan stops,** onto the nearest line, without moving the
+  plan. The glide that brings a tapped line to the pane takes 240ms (`--dur-travel`), and
+  none plays under reduced motion.
+- **Folding and turning the phone keep the current line** and its place on the screen.
+- **The comment field stays clear of the keyboard** and the bar Safari puts on it,
+  together with its Comment key and the line above, wherever all three fit.
+
+`iphone-duo.e2e.ts` tests all four poses.
 
 ### Sound
 

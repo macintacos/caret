@@ -49,10 +49,8 @@
    `position: relative` below is deliberately NOT one of those: it establishes a
    containing block for absolutely-positioned descendants only, and both of those
    surfaces are `position: fixed`, whose containing block only the four properties
-   above can steal. It does re-anchor every `absolute` descendant that would
-   otherwise resolve against the initial containing block — nothing does today
-   (each has a nearer positioned ancestor or portals out), so this is a note for
-   whoever adds the first one, not a live caveat. */
+   above can steal. It does anchor every `absolute` descendant with no nearer
+   positioned ancestor: the verdicts on an iPhone Duo (styles/duo.css) rely on it. */
 .shell {
   display: grid;
   /* Positioned so a grid-placed but out-of-flow child anchors to its grid AREA rather

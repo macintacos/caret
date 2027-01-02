@@ -209,7 +209,8 @@ exist today.
   by point size, so a text-size preference, which moves the root font size alone, can
   still move a word near a line's end; page zoom does not. On a touch device the start
   padding is only 0.8em and the text keeps its widest wrap, so lines still wrap at the
-  same word.
+  same word. On an iPhone Duo it is wider (`styles/duo.css`), because the "+" stands
+  there.
 - **Type scale.** The preview multiplies each `--text-*` step by `--preview-scale`, the
   Appearance setting's base font size (15px by default, `previewFontSizePref.ts`) over
   `--text-base`. `.diff-plan` declares it, so the overlays sized to the preview's rows,
@@ -604,7 +605,8 @@ same rule for people who write plans, so change both together.
   `lastLine`. An unbounded walk reads the zero-height boxes as standing at the top of the
   viewport. A walk over text rects may pass the fold, because hidden text has none.
 - **Go to a line through `jumpTo`, or call `unfoldNow` first.** Both are in
-  `DiffPlanView.svelte`. `unfoldNow` opens the fold when the line is inside it, and
+  `DiffPlanView.svelte`. On a Duo, put the line cursor on the line first, because `jumpTo`
+  goes to the cursor there. `unfoldNow` opens the fold when the line is inside it, and
   flushes, so an event handler measures the line where it now stands. An effect, or code
   that measures after `tick()`, calls `unfold`, which opens it without the flush. An
   effect that can act more than once calls it inside `untrack`: `unfold` reads the fold,
@@ -664,3 +666,45 @@ preview's own root.
 - **Its lifecycle differs from `holdPlace`'s** because a drawer drag starts with a pointer
   press, which would release `holdPlace`. It also keeps a line rather than a block: a
   rewrap inside a long paragraph moves the line being read within its block.
+
+### The current line on an iPhone Duo
+
+`ReadingLine.svelte` draws the line cursor for a finger, over either surface, and stands
+in for the click, drag, hover and place-keeping rules above. `DiffPlanView` mounts it only
+on a Duo and turns each of those off there. Every other device runs them unchanged.
+
+`createCurrentLine` (`ui/src/lib/currentLine.ts`) holds what it does: the settling, the
+glides, and what each of `watchPlanTouch`'s gestures means. It takes the component's
+props, which it reads live, two calls that draw, and its clock, so `currentLine.test.ts`
+tests its timing with no wait. The component keeps the markup and the effects.
+
+- **It knows a surface only as `PlanLines`** (`ui/src/lib/planLines.ts`): the line at a
+  height, the line of a `TextPoint`, and the count between two. `previewPlanLines` answers
+  from the visual lines and `sourcePlanLines` from the rows, which are whole source lines.
+  Each measures a line at most once per layout: the rows all at once, a preview block's
+  lines when one of them is first asked for, which can be while the plan scrolls.
+- **It stops above a closed fold.** Both leave out the lines the fold hides, so a move
+  made right after the fold opens needs them measured again first. `unfoldNow` does that
+  through `ReadingLine`'s `measure`. After `unfold`, the new layout brings the line to the
+  cursor.
+- **The line cursor hears only of a line at rest.** While the plan moves, `ReadingLine`
+  writes to its own elements, because a store write per frame would re-run everything that
+  reads the cursor. Only the count in the selection's chip is state then.
+- **Nothing writes `scrollTop` during a swipe.** It would fight the finger. The line
+  settles on `scrollend`, by moving the band and not the plan. Safari also fires
+  `scrollend` after every scripted write, so a glide ignores it.
+- **Only a finger, or a scroll that something else made, picks a new line.**
+  `currentLine.ts` remembers where it last scrolled the plan to and ignores the event for
+  it, so a card or a picture that changes the height above just then doesn't move the
+  line.
+- **A swipe's last creep is cut short.** Safari's coast moves a few pixels in its last
+  second and swallows every tap until it ends. Writing `scrollTop` doesn't stop it, so
+  `currentLine.ts` takes the plan's `overflow` away for two frames, then settles the line.
+- **A jump stops a coast before it moves the plan.** Safari's coast writes over any
+  scroll, so `currentLine.ts` ends it the same way first. A scroll to a comment doesn't
+  move the line cursor, so it goes through `scrollStill`. An outline or search pick calls
+  `jump`, because it can be of the line the cursor is still on.
+- **The cursor's `follow`, `place` and `jump` scroll nothing on a Duo.** A key, a search
+  or an outline pick moves the cursor, and `currentLine.ts` brings that line to the band.
+- **Its band sits in a zero-height sticky rail,** and a scroll-driven animation lowers it
+  from the first line to the reading position, in step with the browser's own scroll.

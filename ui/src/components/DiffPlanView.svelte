@@ -130,12 +130,16 @@
     previewMatchRanges,
   } from "$lib/previewSearch.ts";
   import { activeHeadingLine, extractHeadings, lineForSlug, slugForLine } from "$lib/toc.ts";
-  import { NARROW_WIDTH_PX } from "$lib/layout.ts";
+  import { DUO_WIDE_PX, NARROW_WIDTH_PX } from "$lib/layout.ts";
+  import { onDuo } from "$lib/duo.ts";
+  import { sourcePlanLines, watchSourceLines } from "$lib/diffview/sourceLines.ts";
+  import type { PlanLines } from "$lib/planLines.ts";
   import { slideLayout, type SlidePart } from "$lib/layoutSlide.ts";
   import { createPaneMove } from "$lib/paneMove.ts";
   import {
     clampDrawerSize,
     DEFAULT_DRAWER_SHARE,
+    DUO_DRAWER_SHARE,
     type DrawerEdge,
     readDrawerSize,
     writeDrawerSize,
@@ -167,6 +171,7 @@
     spanBands,
     stepVisualLine,
     type TextPoint,
+    previewPlanLines,
     visualLineBox,
     visualLineRange,
     withinLines,
@@ -213,6 +218,7 @@
   import Icon from "@/components/Icon.svelte";
   import KbdCap from "@/components/KbdCap.svelte";
   import CodeBlockChrome from "@/components/CodeBlockChrome.svelte";
+  import ReadingLine from "@/components/ReadingLine.svelte";
   import RefHintBadge from "@/components/RefHintBadge.svelte";
   import FileDrawer from "@/components/FileDrawer.svelte";
   import FilePreview from "@/components/FilePreview.svelte";
@@ -265,6 +271,9 @@
      * view ignores it. A call before the view paints is a bounded-retry no-op; on the
      * plan preview it scrolls to the line's item in its comment slot. */
     onExposeReveal?: (reveal: (line: number, side?: DiffSide) => void) => void;
+    /** Hand the host the action that starts a selection at the current line, on a Duo off
+     * compare; undefined elsewhere, where a drag or a key starts one. */
+    onExposeSelectLines?: (selectLines: (() => void) | undefined) => void;
     /** Hand the host a revealComment action once on mount: it puts the cursor on the
      * comment's or draft's stop, expands a comment's card, and reveals its line.
      * Single-version only. */
@@ -312,6 +321,7 @@
     pendingText = "",
     scratches = [],
     onExposeReveal,
+    onExposeSelectLines,
     onExposeRevealComment,
     onCompareChange,
     themeId,
@@ -661,9 +671,10 @@
 
   // Parks in its own ResizeObserver callback, not on previewLayoutRev, so the re-park
   // paints in the rewrap's frame. Reads no api/host, so it needs no SURFACE_BEHAVIORS gate.
+  // On a Duo, ReadingLine keeps the current line instead.
   $effect(() => {
     const geometry = previewGeometry();
-    if (geometry === null) return;
+    if (duo || geometry === null) return;
     const { root, scroller, map } = geometry;
     return holdThroughRewrap({
       scroller,
@@ -691,21 +702,23 @@
     );
   });
 
-  // Below --w-narrow, split's two side-by-side columns can't fit, so the compare
-  // diff is forced to unified (EXC-811). This overrides the rendered layout only —
-  // the persisted diffStyle preference is never written, so widening back above the
-  // breakpoint restores the reviewer's split choice. The matchMedia guard defends a
+  // Below --w-narrow (DUO_WIDE_PX on a Duo), split's two side-by-side columns can't fit,
+  // so the compare diff is forced to unified (EXC-811). This overrides the rendered
+  // layout only — the persisted diffStyle preference is never written, so widening back
+  // above the breakpoint restores the reviewer's split choice. The matchMedia guard defends a
   // DOM env lacking matchMedia (happy-dom's reports no match, so units stay on the
   // wide default either way). NARROW_WIDTH_PX is a constant rather than the --w-*
   // token because matchMedia cannot read one, and it is TopBar's own
   // narrow-consolidation breakpoint (EXC-810).
+  const duo = onDuo();
+  const narrowQuery = `(max-width: ${(duo ? DUO_WIDE_PX : NARROW_WIDTH_PX) - 1}px)`;
   let narrow = $state(
     typeof matchMedia === "function" &&
-      matchMedia(`(max-width: ${NARROW_WIDTH_PX - 1}px)`).matches,
+      matchMedia(narrowQuery).matches,
   );
   $effect(() => {
     if (typeof matchMedia !== "function") return;
-    const mql = matchMedia(`(max-width: ${NARROW_WIDTH_PX - 1}px)`);
+    const mql = matchMedia(narrowQuery);
     narrow = mql.matches;
     const onChange = (e: MediaQueryListEvent) => {
       narrow = e.matches;
@@ -909,12 +922,18 @@
     if (closeTimer !== undefined) clearTimeout(closeTimer);
     closeTimer = undefined;
     drawerClosing = false;
+    leavingSize = undefined;
   }
+
+  // On a Duo the outline takes its room back as the lane leaves, which would resize the
+  // lane mid-slide, so it keeps the size it stood at.
+  let leavingSize = $state<number | undefined>();
 
   /** Slide the lane out, dropping the drawer once it has gone. A column the drawer
    * folded stands again in the same frame, as the plan takes the lane's room back. */
   function dismissFilePreview(): void {
     if (filePreview === undefined || drawerClosing) return;
+    if (duo) leavingSize = drawerSize;
     // Below the early return, so a redundant dismiss stays silent.
     sound.play("filePreviewClose");
     slide(fileParts, () => (drawerClosing = true));
@@ -933,6 +952,8 @@
       cancelDrawerClose();
       filePreview = next;
     });
+    // ReadingLine's own move for the new layout could push the reference out of sight.
+    readingLine?.placeThen(revealOpenedToken);
   }
 
   // The directory reference whose tree is open (EXC-918), plus the clicked
@@ -1100,7 +1121,8 @@
   });
   const drawerSize = $derived(
     clampDrawerSize(
-      chosenSize[drawerEdge] ?? drawerAxis * DEFAULT_DRAWER_SHARE,
+      chosenSize[drawerEdge] ??
+        drawerAxis * (duo && drawerEdge === "right" ? DUO_DRAWER_SHARE : DEFAULT_DRAWER_SHARE),
       drawerAxis,
       drawerEdge,
     ),
@@ -1110,10 +1132,10 @@
     writeDrawerSize(drawerEdge, px);
   }
 
-  // The outline stands as a column beside the plan while the reader keeps it out, unless
-  // the window is under --w-narrow; a file docked right shares the surface beside it.
-  // Hidden or unable to stand, it drops from `\` as a float over the plan. Compare has no
-  // outline: the column folds as a mode that leaves the reader's choice alone.
+  // The outline stands as a column beside the plan while the reader keeps it out and it
+  // has room (`columnFits`); a file docked right then shares the surface beside it. Hidden
+  // or unable to stand, it drops from `\`, or a Duo's header key, as a float over the plan.
+  // Compare has no outline: the column folds as a mode that leaves the reader's choice alone.
   let outline = $state<PlanOutline>(readPlanOutline());
   let floatOpen = $state(false);
   let bodyWidth = $state(0);
@@ -1121,7 +1143,9 @@
   let columnChosen = $state(outlineWidthPref.read());
   const columnWidth = $derived(outlineWidth(columnChosen, bodyWidth, remPx()));
   const columnBounds = $derived(outlineBounds(bodyWidth, remPx()));
-  const columnShown = $derived(outlineRuns && outline === "shown" && !narrow);
+  // Open and sideways, a Duo has room beside the plan for the outline or a file, not both.
+  const columnFits = $derived(!narrow && !(duo && filePreview !== undefined && !drawerClosing));
+  const columnShown = $derived(outlineRuns && outline === "shown" && columnFits);
 
   // The column shows or hides in one update, but the bound surface width catches up a
   // frame later, so an open drawer would size for the old surface and then shift under a
@@ -1299,7 +1323,8 @@
     });
   }
 
-  // Shift+\ and the header's key show or hide the column; neither opens the float.
+  // Shift+\ and, where the column fits, the header's key show or hide it; neither opens
+  // the float.
   function toggleOutline(): void {
     setOutline(outline === "shown" ? "hidden" : "shown");
   }
@@ -1327,13 +1352,57 @@
     }
   }
 
+  // On a Duo with no room for the column, the header's key opens and closes the float. Its
+  // filter waits for a tap of its own, because focusing it raises the keyboard over the list.
+  let floatTapped = false;
+  function tapOutlineKey(): void {
+    floatTapped = !floatOpen;
+    if (floatOpen) floatOpen = false;
+    else filterOutline();
+  }
+
+  // A tap on the plan's text closes a Duo's float and does nothing else, as a click away
+  // from the folder card does. The preview comments on the release and the source view on
+  // the click, so the press is held from both. A control in the plan, such as a comment's
+  // key, keeps its tap, and a finger that scrolls sends no click, so the float stays.
+  const PLAN_CONTROLS = "button, input, textarea, select, .cm-editor";
+  $effect(() => {
+    if (!duo) return;
+    let dismissing = false;
+    const onPlanText = (e: Event) => {
+      const path = e.composedPath();
+      return (
+        scrollEl !== undefined &&
+        path.includes(scrollEl) &&
+        !path.some((n) => n instanceof Element && n.matches(PLAN_CONTROLS))
+      );
+    };
+    const onDown = (e: PointerEvent) => {
+      dismissing = floatEl !== null && onPlanText(e);
+      if (dismissing) e.stopPropagation();
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!dismissing || !floatOpen || !onPlanText(e)) return;
+      dismissing = false;
+      floatOpen = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("pointerdown", onDown, { capture: true });
+    window.addEventListener("click", onClick, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onDown, { capture: true });
+      window.removeEventListener("click", onClick, { capture: true });
+    };
+  });
+
   // Handed up by the column, which owns its filter.
   let openColumnFilter: (() => void) | undefined;
   let outlineEl = $state<HTMLElement | undefined>();
   let outlineKey = $state<HTMLButtonElement | null>(null);
   let floatEl = $state<HTMLElement | null>(null);
   let floatAnchor = $state<HTMLElement | null>(null);
-  // Where focus stood before `\` opened the float, for Escape to hand it back.
+  // Where focus stood before the float opened, for Escape to hand it back.
   let floatReturn: HTMLElement | null = null;
   // A pick from the float hands the reviewer to the plan rather than back to the key.
   let floatPicked = false;
@@ -1374,7 +1443,8 @@
   // plan on every frame. The scroll is instant because the lane is already
   // animating, and a competing smooth scroll reads as two motions. The lane takes its
   // room in the layout pass that docks it, so one write has all the room it needs.
-  $effect(() => {
+  $effect(revealOpenedToken);
+  function revealOpenedToken(): void {
     const token = filePreview?.token;
     const edge = drawerEdge;
     if (token === undefined || !token.isConnected) return;
@@ -1391,7 +1461,7 @@
       margin: REVEAL_MARGIN_BOTTOM,
     });
     if (delta !== 0) scroller.scrollTop += delta;
-  });
+  }
 
   const baseText = $derived(compare.planFor(review.versions, compareStore.baseVersion));
   const targetText = $derived(compare.planFor(review.versions, compareStore.targetVersion));
@@ -1812,9 +1882,14 @@
     jumpTo(line);
   }
 
-  /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold. */
+  /** Scrolls `line` to the reading offset on the surface on screen, out of a closed fold.
+   * On a Duo, ReadingLine goes to the line cursor, which the caller has put on `line`. */
   function jumpTo(line: number): void {
     unfoldNow(line);
+    if (duo) {
+      readingLine?.jump();
+      return;
+    }
     if (surface !== "preview") {
       api?.scrollToLine(line);
       return;
@@ -1836,14 +1911,16 @@
     if (!inFold(line)) return;
     setDetailOpen(true);
     flushSync();
+    readingLine?.measure();
   }
 
   // Closing it leaves nothing of the reader's inside: the cursor lands on the mark, and an
-  // open composer's text is kept as a draft. Either way the control ends on screen, since
-  // the key works from anywhere in the plan.
+  // open composer's text is kept as a draft. Either way, a control left off the screen
+  // scrolls the plan to the mark, since the key works from anywhere in the plan.
   function toggleDetail(): void {
     if (fold === null) return;
     const { from, markLine } = fold;
+    const stays = duo && !detailOpen && !controlOffScreen();
     sound.play("detailToggled");
     if (detailOpen) {
       if (pending && pending.endLine >= from) commenting.cancel(liveText);
@@ -1851,11 +1928,20 @@
       if ((keyboardStore.cursorLine ?? 0) >= from) landOnLine(markLine);
     }
     setDetailOpen(!detailOpen);
+    if (stays) readingLine?.keepScroll();
     flushSync();
 
+    if (!stays && controlOffScreen()) {
+      if (duo) landOnLine(markLine);
+      jumpTo(markLine);
+    }
+  }
+
+  /** Whether any of the detail's control is off the screen. */
+  function controlOffScreen(): boolean {
     const view = scrollEl?.getBoundingClientRect();
     const box = scrollEl?.querySelector("[data-detail-fold]")?.getBoundingClientRect();
-    if (view && box && (box.top < view.top || box.bottom > view.bottom)) jumpTo(markLine);
+    return view != null && box != null && (box.top < view.top || box.bottom > view.bottom);
   }
 
   // A composer can open inside without a jump: App resumes a draft from its own dialogs.
@@ -1883,8 +1969,12 @@
     const line = slug != null ? lineForSlug(headings, slug) : null;
     const carried = carriedLine;
     carriedLine = null;
-    if (line != null) retryScrollTo(line);
-    else if (carried != null) {
+    if (line != null && duo) {
+      unfold(line);
+      landOnLine(line);
+    } else if (line != null) retryScrollTo(line);
+    // On a Duo, ReadingLine keeps the line.
+    else if (carried != null && !duo) {
       releasePlace();
       releasePlace = keepPlace(() => a.host, () => rowForLine(a.host, carried));
     }
@@ -1893,7 +1983,8 @@
 
   // Cancels the pending landing or ends the live hold, whichever is current.
   let releasePlace: () => void = () => {};
-  // The preview's top line, waiting for the next SourceView to hand over its api.
+  // The preview's top line, on a Duo its current one, waiting for the next SourceView to
+  // hand over its api.
   let carriedLine: number | null = null;
 
   // A flip parks the new surface on the reader's place instantly — it swaps the view
@@ -1932,8 +2023,9 @@
     if (restored || surface !== "preview" || previewEl == null || planPreview == null) return;
     const slug = takeHeadingSlug();
     const line = slug != null ? lineForSlug(headings, slug) : null;
-    if (line != null) {
-      unfold(line);
+    if (line != null) unfold(line);
+    if (line != null && duo) landOnLine(line);
+    else if (line != null) {
       releasePlace();
       releasePlace = keepPlace(() => previewEl, () => previewBlock(line));
     }
@@ -1984,7 +2076,8 @@
     if (ref.kind === "comment") commentKeyActions.expand(ref.id);
     const stop = stops[stopIndex(stops, ref)];
     if (stop) (surface === "preview" ? previewCursor : keyboard).enterStop(stop);
-    revealLine(line);
+    if (stop && readingLine) readingLine.goToComment();
+    else scrollStill(() => revealLine(line));
   }
 
   $effect(() => {
@@ -2048,13 +2141,27 @@
     lastQuery: "",
     searchClosing: false,
   });
+  /** `scroll`, except on a Duo, where ReadingLine follows the line cursor by itself and
+   * `moveOnDuo` is only for a move it should make differently. */
+  function scrollsPlan<A extends unknown[]>(
+    scroll: (...args: A) => void,
+    moveOnDuo = () => {},
+  ): (...args: A) => void {
+    return duo ? moveOnDuo : scroll;
+  }
+  /** Runs `scroll`, on a Duo only once its plan has stopped coasting. */
+  function scrollStill(scroll: () => void): void {
+    if (readingLine) readingLine.scrollStill(scroll);
+    else scroll();
+  }
+  const stepReadingLine = () => readingLine?.follow();
   const keyboard = createPlanKeyboard(keyboardStore, {
     lines: () => linkLayer.text.split("\n"),
     headingLines: () => headings.map((h) => h.line),
     lastLine: lastShownLine,
     readingLine: () => topVisibleLine(),
     halfPage: cursorHalfPage,
-    follow: (line) => api?.followCursorLine(line),
+    follow: scrollsPlan((line: number) => api?.followCursorLine(line), stepReadingLine),
     matchesFor: (query) =>
       surface === "preview"
         ? (previewSearch?.find(query) ?? [])
@@ -2062,14 +2169,16 @@
     followMatch: (m) => {
       unfoldNow(m.line);
       if (surface !== "preview") {
-        api?.followCursorLine(m.line);
+        if (duo) readingLine?.jump();
+        else api?.followCursorLine(m.line);
         return;
       }
       if (previewEl && previewSourceMap) openMatchDetails(previewEl, previewSourceMap, m);
       previewCursor.placeAt({ line: m.line, column: m.startCol });
+      readingLine?.jump();
     },
     jump: jumpTo,
-    place: (line, where) => api?.placeCursorLine(line, where),
+    place: scrollsPlan((line: number, where: CursorPlacement) => api?.placeCursorLine(line, where)),
     openComposer: openRange,
     focusField: focusSearchField,
     blur: () => (document.activeElement as HTMLElement | null)?.blur(),
@@ -2090,14 +2199,28 @@
   // Measured after the flush, so a card the stop expands or lifts is read at its new size.
   function followStop(stop: CommentStop): void {
     unfold(stop.line);
-    const selector =
-      stop.ref.kind === "comment"
-        ? `[data-annotation-card="${CSS.escape(stop.ref.id)}"]`
-        : `[data-scratch-marker="${CSS.escape(stop.ref.key)}"]`;
     void tick().then(() => {
-      const el = scrollEl?.querySelector(selector);
-      if (scrollEl && el) followStopBox(scrollEl, el.getBoundingClientRect());
+      const el = stopElement(stop.ref);
+      scrollStill(() => {
+        if (scrollEl && el) followStopBox(scrollEl, el.getBoundingClientRect());
+      });
     });
+  }
+
+  /** A stop's card or marker. */
+  function stopElement(ref: StopRef): Element | null {
+    const selector =
+      ref.kind === "comment"
+        ? `[data-annotation-card="${CSS.escape(ref.id)}"]`
+        : `[data-scratch-marker="${CSS.escape(ref.key)}"]`;
+    return scrollEl?.querySelector(selector) ?? null;
+  }
+
+  function focusedCard(): Element | null {
+    if (focusedStop == null) return null;
+    // The preview draws a card at the plan's top until its slot is measured.
+    if (surface === "preview" && !slotBoxes.has(focusedStop.line)) return null;
+    return stopElement(focusedStop.ref);
   }
 
   /** The active surface's cursor onto `line`, leaving any hovered stop. */
@@ -2193,14 +2316,14 @@
       const geometry = previewGeometry();
       return geometry && lastVisualLine(geometry.root, geometry.map);
     },
-    follow: (p) => {
+    follow: scrollsPlan((p: TextPoint) => {
       const at = previewLineBox(p);
       if (at) followBox(at.scroller, at.box);
-    },
-    place: (p, where) => {
+    }, stepReadingLine),
+    place: scrollsPlan((p: TextPoint, where: CursorPlacement) => {
       const at = previewLineBox(p);
       if (at) placeBox(at.scroller, at.box, where);
-    },
+    }),
     jump: (p) => jumpTo(p.line),
     selection: (from, to) => {
       const geometry = previewGeometry();
@@ -2235,7 +2358,7 @@
   $effect(() => {
     const rev = previewLayoutRev;
     const p =
-      runs("keyboardCursor") && surface === "preview" && focusedStop == null
+      !duo && runs("keyboardCursor") && surface === "preview" && focusedStop == null
         ? previewCursor.point()
         : null;
     const map = p && previewSourceMap;
@@ -2278,7 +2401,7 @@
   let plusEl = $state<HTMLButtonElement | undefined>();
   $effect(() => {
     const scroller = scrollEl;
-    if (scroller == null || surface !== "preview" || !runs("textComments")) return;
+    if (duo || scroller == null || surface !== "preview" || !runs("textComments")) return;
     let raf = 0;
     let at: PreviewPointer | null = null;
     const schedule = () => {
@@ -2318,6 +2441,55 @@
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("pointerleave", onLeave);
     };
+  });
+
+  // ----- The current line under a finger, on a Duo -----
+  let readingLine = $state<ReturnType<typeof ReadingLine>>();
+  let sourceLayoutRev = $state(0);
+  $effect(() => {
+    if (!duo || !runs("readingLine") || surface === "preview" || host == null) return;
+    return watchSourceLines(host, () => sourceLayoutRev++);
+  });
+
+  /** How many saved comments are being edited. */
+  let openEdits = $state(0);
+  function countEdit(): () => void {
+    untrack(() => openEdits++);
+    return () => openEdits--;
+  }
+
+  const readingContent = $derived(surface === "preview" ? previewEl : host);
+  function measureLines(): PlanLines | null {
+    if (surface !== "preview") return host && scrollEl ? sourcePlanLines(host, scrollEl) : null;
+    const geometry = previewGeometry();
+    return geometry && previewPlanLines({ ...geometry, lineHeight: lineHeightOf(geometry.root) });
+  }
+
+  // The source view comments on whole source lines.
+  const startOfLine = (line: number | null) => (line === null ? null : { line, column: 0 });
+  const currentPoint = $derived(
+    surface === "preview" ? previewCursor.point() : startOfLine(keyboardStore.cursorLine),
+  );
+  const selectionPoint = $derived(
+    surface === "preview" ? previewCursor.anchor() : startOfLine(keyboardStore.visualAnchor),
+  );
+
+  /** The line cursor onto `p`, leaving any hovered comment. */
+  function landReadingLine(p: TextPoint): void {
+    if (focusedStop != null) onFocusStop(null);
+    keyboardStore.cursorLine = p.line;
+    if (surface === "preview") keyboardStore.cursorPoint = p;
+  }
+  const toggleSelection = () =>
+    (surface === "preview" ? previewCursor : keyboard).enterVisualMode();
+  function selectLines(): void {
+    keyboardStore.visualAnchor = null;
+    toggleSelection();
+  }
+  $effect(() => {
+    const start = duo && runs("readingLine") ? selectLines : undefined;
+    untrack(() => onExposeSelectLines)?.(start);
+    return () => untrack(() => onExposeSelectLines)?.(undefined);
   });
 
   function previewRowAt(y: number): TextPoint | null {
@@ -2544,8 +2716,11 @@
   // that belonged to the prior plan. contentKey short-circuits on an unchanged poll tick,
   // so this fires only on a real switch, not every 2s poll re-delivering the same
   // version. The remembered query (lastQuery) is kept so a later `/` can still resume it.
+  // The mount is no switch, and a `?heading=` restore may already have placed the cursor.
+  let cursorContent = untrack(() => contentKey);
   $effect(() => {
-    void contentKey;
+    if (contentKey === cursorContent) return;
+    cursorContent = contentKey;
     keyboard.clearForContentSwitch();
     previewCursor.reset();
   });
@@ -2604,6 +2779,10 @@
   $effect(() => {
     // Reading the surface re-arms (and re-seeds) tracking on the way back to source.
     if (!runs("headingTracking")) return;
+    if (duo && keyboardStore.cursorLine !== null) {
+      activeLine = activeHeadingLine(headings, keyboardStore.cursorLine);
+      return;
+    }
     const el = scrollEl;
     if (!el) return;
     // depend on the heading set so tracking re-arms after a version change, and on the
@@ -2947,7 +3126,7 @@
     );
     offs.push(
       shortcuts.register(
-        bind("actions.toggleOutline", { run: toggleOutline, enabled: () => outlineRuns && !narrow }),
+        bind("actions.toggleOutline", { run: toggleOutline, enabled: () => outlineRuns && columnFits }),
       ),
     );
     return () => {
@@ -2987,7 +3166,8 @@
     releasePlace();
     if (next !== planView) {
       commenting.cancel(liveText);
-      capturePlace();
+      if (!duo) capturePlace();
+      else if (next === "source") carriedLine = keyboardStore.cursorLine;
       // The surfaces select different units — source lines against visual lines — so a
       // carried selection would silently change its extent.
       keyboardStore.visualAnchor = null;
@@ -3029,12 +3209,13 @@
 
   // The one-time discoverability hint for the drag gesture: shown the first time
   // the reviewer hovers the gutter, dismissed (and remembered) the first time they
-  // actually drag, so it never nags. Seeded from persisted state at mount.
+  // actually drag, so it never nags. Seeded from persisted state at mount. Never on a Duo,
+  // where a drag scrolls the plan.
   let hintDismissed = $state(isDragHintDismissed());
   let hintVisible = $state(false);
 
   function showDragHint(): void {
-    if (runs("lineComments") && !hintDismissed) hintVisible = true;
+    if (!duo && runs("lineComments") && !hintDismissed) hintVisible = true;
   }
   function retireDragHint(): void {
     hintVisible = false;
@@ -3074,7 +3255,7 @@
   // grow as j/k extend it — parity with the drag path. Suppressed once the composer
   // opens (its own label takes over) so the readout and composer never stack.
   const rangeReadout = $derived.by(() => {
-    if (pending != null) return undefined;
+    if (duo || pending != null) return undefined;
     const range = visualSelection ?? dragRange;
     return range ? rangeLabel(range.startLine, range.endLine) : undefined;
   });
@@ -3198,26 +3379,32 @@
       class:searching={keyboardStore.searchOpen}
     >
       <span class="header-bed" aria-hidden="true" bind:this={bedEl}></span>
-      {#if outlineRuns && narrow}
+      {#if outlineRuns && !columnFits && !duo}
         <span class="float-anchor" aria-hidden="true" bind:this={floatAnchor}></span>
       {:else if outlineRuns && !columnShown}
         <span class="tray header-tray" bind:this={headerWellEl}>
           <!-- Its name holds whatever the state, as ARIA's toggle pattern asks; it reports
-               the column, which is hidden while the key stands here. -->
+               the column, which is hidden while the key stands here, or the float where the
+               column doesn't fit. -->
           <Button
             variant="secondary"
             size={showShortcutHints ? "sm" : "icon-sm"}
             class="outline-key float-chip"
             bind:ref={outlineKey}
             aria-label="Outline"
-            aria-pressed="false"
-            aria-keyshortcuts={ariaKeyshortcutsFor("actions.toggleOutline")}
+            aria-pressed={columnFits ? "false" : undefined}
+            aria-expanded={columnFits ? undefined : floatOpen}
+            aria-keyshortcuts={ariaKeyshortcutsFor(
+              columnFits ? "actions.toggleOutline" : "actions.contents",
+            )}
             onkeydown={(e: KeyboardEvent) => (outlineKeySpace = e.key === " ")}
-            onclick={clickOutlineKey}
+            onclick={columnFits ? clickOutlineKey : tapOutlineKey}
           >
             <Icon name="panel-left" size={14} />
             {#if showShortcutHints}
-              <Kbd class="kbd-sm" aria-hidden="true"><KbdCap key="shift" /><KbdCap key={"\\"} /></Kbd>
+              <Kbd class="kbd-sm" aria-hidden="true"
+                >{#if columnFits}<KbdCap key="shift" />{/if}<KbdCap key={"\\"} /></Kbd
+              >
             {/if}
           </Button>
         </span>
@@ -3365,6 +3552,7 @@
           }}
           onEdit={onEditAnnotation}
           onDelete={onDeleteAnnotation}
+          onEditing={countEdit}
           register={commentKeyActions.register}
           {reviewContext}
         />
@@ -3409,12 +3597,37 @@
            comment, Esc cancels — rendered as shadcn Kbd keycaps. Shares the
            drag-hint's chip chrome; the selection's own highlight already shows the range. -->
       {#snippet visualHint()}
-        {#if keyboardStore.visualAnchor != null && showShortcutHints}
+        {#if !duo && keyboardStore.visualAnchor != null && showShortcutHints}
           <div class="visual-hint" role="note">
             Selecting lines — <Kbd class="kbd-sm">c</Kbd> comment · <Kbd class="kbd-sm">Esc</Kbd> cancel
           </div>
         {/if}
       {/snippet}
+      <!-- First, so the line can stick to the scroller's top from the start. -->
+      {#if duo && runs("readingLine") && scrollEl && readingContent}
+        {#key surface}
+          <ReadingLine
+            bind:this={readingLine}
+            scroller={scrollEl}
+            content={readingContent}
+            {measureLines}
+            layoutRev={surface === "preview" ? previewLayoutRev : sourceLayoutRev}
+            point={currentPoint}
+            anchor={selectionPoint}
+            commentFocused={focusedStop != null}
+            {focusedCard}
+            composing={pending != null || openEdits > 0}
+            covered={() => floatOpen}
+            onLand={landReadingLine}
+            onSelect={(p) => {
+              landReadingLine(p);
+              selectLines();
+            }}
+            onComment={surface === "preview" ? previewCursor.comment : keyboard.commentCursorLine}
+            onCancel={toggleSelection}
+          />
+        {/key}
+      {/if}
       {#if showDiff}
         <!-- Compare mode: a diff between the selected version pair. Base is the
              reference version (the default base is the current version) and renders
@@ -3451,7 +3664,7 @@
           fileRefs={previewRefs}
           onFileRefClick={openFileRef}
           rowAt={previewRowAt}
-          onTextComment={runs("textComments") ? commentOnRows : undefined}
+          onTextComment={!duo && runs("textComments") ? commentOnRows : undefined}
           onCommentDrag={(anchor) => (dragAnchor = anchor)}
           selectText={selectingText}
           {foldedFrom}
@@ -3607,19 +3820,19 @@
           onFileRefClick={openFileRef}
           annotations={sourceAnnotations}
           options={readerOptions}
-          {gutter}
+          gutter={duo ? undefined : gutter}
           {contentKey}
           onReady={onSourceReady}
-          onLineComment={(line) => openRange(line, line)}
-          onLineRangeComment={(start, end) => openRange(start, end)}
+          onLineComment={duo ? undefined : (line) => openRange(line, line)}
+          onLineRangeComment={duo ? undefined : (start, end) => openRange(start, end)}
           onLineRangePreview={(range) => {
             // Starting a body drag retires the discoverability hint — it is the gesture
             // the hint advertises (the gutter drag retires it via onLineSelectionStart).
             if (range != null) retireDragHint();
             dragRange = range ?? undefined;
           }}
-          selectedRange={pending ?? visualSelection ?? null}
-          cursorLine={focusedStop ? null : keyboardStore.cursorLine}
+          selectedRange={pending ?? (duo ? null : visualSelection) ?? null}
+          cursorLine={duo || focusedStop ? null : keyboardStore.cursorLine}
           {searchMatches}
           currentMatchIndex={keyboardStore.searchIndex}
           {reflowedBlocks}
@@ -3723,7 +3936,7 @@
     {@const openRef = filePreview}
     <FileDrawer
       edge={drawerEdge}
-      size={drawerSize}
+      size={leavingSize ?? drawerSize}
       available={drawerAxis}
       onResize={setDrawerSize}
       onReset={() => setDrawerSize(null)}
@@ -3766,9 +3979,9 @@
   />
 {/snippet}
 
-<!-- The outline as a float, dropped from the header's start by `\` while the column is
-     hidden or under --w-narrow. It opens on its filter; Escape or a click outside closes
-     it back to where focus was, and a pick closes it into the plan. -->
+<!-- The outline as a float, dropped from the header's start while the column is hidden or
+     has no room. `\` opens it on its filter, a Duo's outline key on the list; Escape or a
+     click outside closes it back to where focus was, and a pick closes it into the plan. -->
 {#if outlineRuns && !columnShown}
   <Popover.Root bind:open={floatOpen}>
     <Popover.Content
@@ -3779,7 +3992,18 @@
       sideOffset={18}
       alignOffset={-9}
       bind:ref={floatEl}
+      onInteractOutside={(e) => {
+        // The key closes the float itself; closed on the press, its click would reopen it.
+        if (!columnFits && e.target instanceof Node && outlineKey?.contains(e.target))
+          e.preventDefault();
+      }}
       onOpenAutoFocus={(e) => {
+        if (floatTapped) {
+          floatTapped = false;
+          e.preventDefault();
+          floatEl?.focus();
+          return;
+        }
         const field = floatEl?.querySelector<HTMLInputElement>("[data-slot='command-input']");
         if (field == null) return;
         e.preventDefault();

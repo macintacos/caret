@@ -6,6 +6,7 @@
   // only — every action is a callback prop resolved by App.svelte, and the
   // approve control's shape is driven by the variant count, not the adapter id.
   import { approveLabel } from "$lib/approve.ts";
+  import { onDuo } from "$lib/duo.ts";
   import { ariaKeyshortcutsFor } from "$lib/shortcuts/index.ts";
   import type { ApproveVariant, ApproveVariantId, ClientReview } from "@core/lib/types";
   import { Badge } from "$lib/components/ui/badge/index.js";
@@ -53,6 +54,9 @@
     /** Reject the plan: deny with a concise "wait for the user" message and no
      * inline comments (EXC-685). Guarded for pending comments in App.svelte. */
     onReject: () => void;
+    /** Starts a selection at the plan's current line; undefined where a pointer or a key
+     * is the way to. */
+    onSelectLines?: () => void;
     /** Open the Settings modal (theme switching). Persistent chrome, like the
      * bell — reachable whether or not a review is active (EXC-730). */
     onOpenSettings: () => void;
@@ -78,6 +82,7 @@
     onApprove,
     onRequestChanges,
     onReject,
+    onSelectLines,
     onOpenSettings,
     showShortcutHints,
     updatePending = false,
@@ -159,7 +164,14 @@
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
+        <!-- On a Duo the key stands mid-row, so the menu would reach the screen's edge. -->
+        <DropdownMenu.Content align="end" collisionPadding={onDuo() ? 8 : 0}>
+          {#if onSelectLines}
+            <DropdownMenu.Item class="overflow-select" onSelect={onSelectLines}>
+              Select lines
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+          {/if}
           <!-- CSS-hidden above --w-tight, where the inline Approve control shows
                these instead. The remembered/default variant leads. -->
           {#each variants as v (v.id)}
@@ -179,7 +191,7 @@
           <DropdownMenu.Separator class="overflow-approve-sep" />
           <!-- Deferred for the same reason as the approve rows. Reject below is an
                alertdialog, which ignores outside-interaction, so it fires directly. -->
-          <DropdownMenu.Item onSelect={() => setTimeout(onRequestChanges, 0)}>
+          <DropdownMenu.Item class="overflow-request" onSelect={() => setTimeout(onRequestChanges, 0)}>
             {@render requestChangesLabel("menu-key")}
           </DropdownMenu.Item>
           <DropdownMenu.Item variant="destructive" onSelect={() => onReject()}>
@@ -395,6 +407,10 @@
   .v-note {
     color: var(--ink-faint);
     font-size: var(--text-xs);
+  }
+  /* No icon fits it, so its words start past the room the other rows' icon and gap take. */
+  :global(.overflow-select) {
+    padding-inline-start: calc(14px + 1rem);
   }
   /* The check is a selection cue, not a bullet: visibility, not display, so
      reserving its slot never shifts the label. */

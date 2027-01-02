@@ -77,3 +77,15 @@ takes the review page's accent, and the card carries a faint wash of it: 7% in l
 and 6% in dark. The text never takes the accent, so no theme can lower its contrast.
 Chosen on 2026-11-15
 ([`decisions.md`](decisions.md#2026-11-15-the-menubar-menu-opens-on-a-stats-card)).
+
+## An iPhone Duo's current line
+
+**Default:** no glass.
+
+**caret:** on an iPhone Duo, a thin pane of glass marks the plan's current line
+(`ui/src/components/ReadingLine.svelte`). A tinted row looks like part of the plan, and
+this mark is a tool that lies on the plan while the text moves under it. Chosen on
+2027-01-01
+([`decisions.md`](decisions.md#2027-01-01-a-pane-of-glass-marks-an-iphone-duos-current-line)).
+
+This exception covers this mark only. Everything else on the page keeps to the default.

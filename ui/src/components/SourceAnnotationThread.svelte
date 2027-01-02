@@ -19,6 +19,8 @@
     onFocus: (id: string) => void;
     onEdit: (id: string, comment: string) => void;
     onDelete: (id: string) => void;
+    /** Forwarded to each card, which tells when its edit opens. */
+    onEditing?: () => () => void;
     /** Forwarded to each card, which registers its keyboard handle on mount. */
     register?: RegisterCard;
     /** The review being commented on, forwarded to each card's edit composer. */
@@ -32,6 +34,7 @@
     onFocus,
     onEdit,
     onDelete,
+    onEditing,
     register,
     reviewContext,
     showCaps = false,
@@ -56,6 +59,7 @@
           {onFocus}
           {onEdit}
           {onDelete}
+          {onEditing}
           {register}
           {reviewContext}
           {showCaps}
@@ -75,6 +79,7 @@
       {onFocus}
       {onEdit}
       {onDelete}
+      {onEditing}
       {register}
       {reviewContext}
       {showCaps}
