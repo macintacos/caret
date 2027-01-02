@@ -3649,6 +3649,7 @@
             commentFocused={focusedStop != null}
             {focusedCard}
             composing={pending != null || openEdits > 0}
+            cutouts={marked?.cutouts ?? []}
             covered={() => floatOpen}
             onLand={landReadingLine}
             onSelect={(p) => {

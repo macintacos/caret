@@ -3,26 +3,37 @@
   // keeps its height on screen; a tap on it comments, a tap elsewhere brings that line to
   // it, and a hold or the `…` menu starts a selection that it ends. currentLine.ts decides
   // all of that; what moves every frame is written straight to the elements here.
-  import { untrack } from "svelte";
+  import { type Snippet, untrack } from "svelte";
 
   import { Button } from "$lib/components/ui/button/index.js";
   import { keepComposerInView } from "$lib/composerReveal.ts";
   import { createCurrentLine, type CurrentLineHost } from "$lib/currentLine.ts";
+  import { clipAround, type Cutout, RIM_PX } from "$lib/glass.ts";
+  import Glass from "@/components/Glass.svelte";
 
   interface Props extends CurrentLineHost {
     /** Bumped whenever the lines may have moved. */
     layoutRev: number;
+    /** What the source view can't lift over the glass: its comments. */
+    cutouts: Cutout[];
     onCancel: () => void;
   }
   const props: Props = $props();
 
   let bandEl = $state<HTMLElement>();
   let faceEl = $state<HTMLElement>();
-  let selectionEl = $state<HTMLElement>();
+  let paneEl = $state<HTMLElement>();
   let extentEl = $state<HTMLElement>();
   let selected = $state(0);
   let viewHeight = $state(0);
   let page = $state.raw({ first: 0, rest: 1 });
+
+  /** Where the pane last drawn lies in the plan. */
+  let paneOver = { top: 0, height: 0 };
+  function cutPane(): void {
+    paneEl?.style.setProperty("--cuts", clipAround(props.cutouts, paneOver));
+  }
+  $effect(cutPane);
 
   // The props object itself, whose fields currentLine.ts reads live.
   // svelte-ignore state_referenced_locally
@@ -32,16 +43,25 @@
       viewHeight = layout.height;
       if (extentEl) extentEl.style.height = `${layout.extent}px`;
     },
-    draw({ offset, height, held, selection }) {
-      if (!bandEl || !faceEl) return;
+    draw({ y, offset, height, held, selection }) {
+      if (!bandEl || !faceEl || !paneEl) return;
       bandEl.style.transform = `translateY(${offset}px)`;
       bandEl.style.transition = held ? "none" : "";
       faceEl.style.height = `${height}px`;
 
-      if (!selectionEl || !selection) return;
-      selectionEl.style.transform = `translateY(${selection.top}px)`;
-      selectionEl.style.height = `${selection.height}px`;
-      selected = selection.count;
+      const up = selection?.up ?? 0;
+      const down = selection?.down ?? 0;
+      const above = up || height / 2;
+      const below = down || height / 2;
+      paneEl.style.top = `${offset - above - RIM_PX}px`;
+      paneEl.style.bottom = `${-offset - below - RIM_PX}px`;
+      paneOver = { top: y - above, height: above + below };
+      cutPane();
+      // An end at the current line eases with the band. One that reaches another line must not,
+      // or it would come off that line.
+      const easing = [up === 0 && "top", down === 0 && "bottom"].filter(Boolean).join();
+      paneEl.style.transitionProperty = held ? "none" : easing || "none";
+      selected = selection?.count ?? 0;
     },
   });
   export const { measure, placeThen, scrollStill, follow, jump, goToComment, keepScroll } = line;
@@ -91,40 +111,48 @@
   });
 
   $effect(() => {
-    void [props.anchor, selectionEl];
+    void props.anchor;
     untrack(line.followAnchor);
   });
 </script>
 
-{#if props.anchor}
-  <div class="selection" aria-hidden="true" bind:this={selectionEl}></div>
-{/if}
 <!-- Room for the last line to come up to the reading position. -->
 <div class="extent" bind:this={extentEl}></div>
-<div class="rail" class:waiting={props.composing}>
+{#snippet onRamp(content: Snippet)}
   <div
     class="ramp"
     style:--first="{page.first}px"
     style:--rest="{page.rest}px"
     style:--stretch="{page.rest - page.first}px"
   >
-    <div class="band" bind:this={bandEl}>
-      <div class="face" data-reading-line bind:this={faceEl}>
-        <div class="pane"></div>
-        <button type="button" class="plus" aria-label="Add a comment" onclick={line.comment}>
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <path
-              d="M8 3a.75.75 0 0 1 .75.75v3.5h3.5a.75.75 0 0 1 0 1.5h-3.5v3.5a.75.75 0 0 1-1.5 0v-3.5h-3.5a.75.75 0 0 1 0-1.5h3.5v-3.5A.75.75 0 0 1 8 3"
-            />
-          </svg>
-        </button>
-      </div>
+    {@render content()}
+  </div>
+{/snippet}
+{#snippet pane()}
+  <div class="pane" bind:this={paneEl}>
+    <Glass held={props.anchor != null} />
+  </div>
+{/snippet}
+{#snippet band()}
+  <div class="band" bind:this={bandEl}>
+    <div class="face" data-reading-line style:padding-block="{RIM_PX}px" bind:this={faceEl}>
+      <button type="button" class="plus" aria-label="Add a comment" onclick={line.comment}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 3a.75.75 0 0 1 .75.75v3.5h3.5a.75.75 0 0 1 0 1.5h-3.5v3.5a.75.75 0 0 1-1.5 0v-3.5h-3.5a.75.75 0 0 1 0-1.5h3.5v-3.5A.75.75 0 0 1 8 3"
+          />
+        </svg>
+      </button>
     </div>
   </div>
-</div>
+{/snippet}
+<!-- The preview's comments come later in the page at 1, so they lie over the pane and under
+     the "+". -->
+<div class="rail pane-rail" class:waiting={props.composing}>{@render onRamp(pane)}</div>
+<div class="rail" class:waiting={props.composing}>{@render onRamp(band)}</div>
 {#if props.anchor}
-  <div class="rail chip-rail">
-    <div class="chip" role="group" aria-label="Selected lines" style:--view="{viewHeight}px">
+  <div class="rail bar-rail">
+    <div class="bar" role="group" aria-label="Selected lines" style:--view="{viewHeight}px">
       <span class="metric" role="status">{selected} {selected === 1 ? "line" : "lines"}</span>
       <Button variant="secondary" class="float-chip" onclick={props.onCancel}>Cancel</Button>
       <Button onclick={line.comment}>Comment</Button>
@@ -139,6 +167,9 @@
     left: 0;
     z-index: 2;
     height: 0;
+  }
+  .pane-rail {
+    z-index: 1;
   }
   .rail.waiting {
     visibility: hidden;
@@ -175,45 +206,22 @@
     pointer-events: none;
     transition: transform var(--dur-state) var(--ease-out);
   }
-  /* A thin pane of glass lying on the plan, a little taller than its line. */
-  .face {
-    --rim: 2px;
-    position: absolute;
-    inset-inline: 4px;
-    box-sizing: content-box;
-    padding-block: var(--rim);
-    border-radius: calc(var(--radius) + 2.5px);
-    transform: translateY(-50%);
-    transition: height var(--dur-state) var(--ease-out);
-  }
-  /* The rim blurs what passes under it, and the middle stays clear to read. */
-  .face::before,
-  .face::after {
-    content: "";
-    position: absolute;
-    inset: 0 var(--radius) auto;
-    height: var(--rim);
-    -webkit-backdrop-filter: blur(1.5px);
-    backdrop-filter: blur(1.5px);
-  }
-  .face::after {
-    inset-block: auto 0;
-  }
+  /* Outside the band, whose easing would carry the end on a selection's first line with it. */
   .pane {
     position: absolute;
-    inset: 0;
-    z-index: 1;
-    border-radius: inherit;
-    background: var(--glass-tint);
-    box-shadow: var(--glass-edge), var(--glass-cast);
-  }
-
-  .selection {
-    position: absolute;
-    inset: 0 0 auto;
-    z-index: 1;
+    left: var(--glass-left);
+    width: var(--glass-width);
     pointer-events: none;
-    background: var(--accent-wash);
+    transition-duration: var(--dur-state);
+    transition-timing-function: var(--ease-out);
+  }
+  .face {
+    position: absolute;
+    left: var(--glass-left);
+    width: var(--glass-width);
+    box-sizing: content-box;
+    transform: translateY(-50%);
+    transition: height var(--dur-state) var(--ease-out);
   }
 
   .plus {
@@ -244,29 +252,33 @@
   }
 
   /* Over a code block's keys, which stand at 4 and come later in the page. */
-  .chip-rail {
+  .bar-rail {
     z-index: 5;
   }
-  .chip {
+  /* Opaque, as the comment box is, and as far from the plan's foot as from its sides. */
+  .bar {
+    --pad: 4px;
     position: absolute;
-    top: calc(var(--view) - 44px - 1.25rem);
-    right: 0.75rem;
+    top: calc(var(--view) - 4px);
+    left: var(--glass-left);
+    width: var(--glass-width);
     display: flex;
     align-items: center;
     gap: 0.25rem;
-    padding: 0.2rem 0.25rem 0.2rem 0.9rem;
+    padding: var(--pad);
+    padding-inline-start: 0.9rem;
     color: var(--ink-soft);
     font-size: var(--text-sm);
     white-space: nowrap;
     background: var(--paper-raised);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-chip);
+    border-radius: calc(var(--key-radius) + var(--pad));
+    box-shadow: var(--glass-edge), var(--glass-cast);
+    translate: 0 -100%;
   }
-  .chip .metric {
-    margin-inline-end: 0.5rem;
+  .bar .metric {
+    margin-inline-end: auto;
   }
-  .chip :global(button) {
+  .bar :global(button) {
     min-width: 44px;
     height: 44px;
     padding-inline: 0.8rem;

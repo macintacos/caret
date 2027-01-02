@@ -15,6 +15,15 @@ import {
   untilStill,
   waitPastSafeModeGrace,
 } from "@test/e2e/support/fixtures.ts";
+import {
+  columnRight,
+  edges,
+  expectJoined,
+  expectOver,
+  HELD_GLASS,
+  lineBox,
+  planBox,
+} from "@test/e2e/support/glass.ts";
 import { BIG_PNG } from "@test/e2e/support/images.ts";
 import {
   PLAN_PREVIEW,
@@ -1960,6 +1969,206 @@ test("every entry of the menu starts its words at the same place", async ({ daem
   expect(await startOf("Approve")).toBeCloseTo(reject, 0);
   expect(await startOf("Select lines")).toBeCloseTo(reject, 0);
 });
+
+const ITEMS = `# Plan\n\n${Array.from({ length: 40 }, (_, i) => `- Item ${i + 1}`).join("\n")}\n`;
+const itemBox = (page: Page, view: View, n: number) =>
+  lineBox(page, view, view === "source" ? `- Item ${n}` : `Item ${n}`);
+
+const planItem = (page: Page, n: number) => inPlan(page, new RegExp(`^(- )?Item ${n}$`));
+
+/** Selects from item `first` to item `last`, the line on `last` and at rest. */
+async function selectItems(page: Page, first = 12, last = 15): Promise<void> {
+  const pick = async (n: number, key: "j" | "k") => {
+    const line = planItem(page, n);
+    while (!(await line.boundingBox()) || (await lineOffBy(page, line)) > 8)
+      await page.keyboard.press(key);
+  };
+  // Short of item 12, so only the last steps wait for the line to come to rest.
+  for (let step = 0; step < 10; step++) await page.keyboard.press("j");
+  await pick(first, "j");
+  await page.keyboard.press("Shift+V");
+  await pick(last, last > first ? "j" : "k");
+}
+
+for (const view of VIEWS) {
+  for (const [pose, size] of Object.entries(POSES)) {
+    test(`the pane stretches over the selected lines, and the bar at the plan's foot takes its sides, ${pose}, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openIn(view, daemon, page, ITEMS);
+      await page.setViewportSize(size);
+      await selectItems(page);
+
+      const pane = await expectOver(
+        page.locator(HELD_GLASS),
+        await itemBox(page, view, 12),
+        await itemBox(page, view, 15),
+      );
+      await expect(page.locator("[data-glass]")).toHaveCount(1);
+      const plan = await planBox(page);
+      expect(pane.left).toBeCloseTo(plan.left + 4, 0);
+      expect(pane.right).toBeCloseTo(
+        Math.min((await columnRight(page, view)) + 8, plan.right - 4),
+        0,
+      );
+      const plus = readingLine(page).getByRole("button", { name: "Add a comment" });
+      expect(middle((await plus.boundingBox())!)).toBeCloseTo(
+        middle((await readingLine(page).boundingBox())!),
+        0,
+      );
+
+      const bar = await edges(selection(page));
+      expect(bar.left).toBeCloseTo(pane.left, 0);
+      expect(bar.right).toBeCloseTo(pane.right, 0);
+      expect(bar.bottom).toBeCloseTo(plan.bottom - 4, 0);
+      const count = await edges(selection(page).getByText("4 lines"));
+      const comment = await edges(selection(page).getByRole("button", { name: "Comment" }));
+      expect(count.left - bar.left).toBeLessThan(20);
+      // Its corners nest round its last key's.
+      const inset = bar.right - comment.right;
+      expect(inset).toBeCloseTo(4, 0);
+      const corner = (target: Locator) =>
+        target.evaluate((el) => Number.parseFloat(getComputedStyle(el).borderBottomRightRadius));
+      expect(await corner(selection(page))).toBeCloseTo(
+        (await corner(selection(page).getByRole("button", { name: "Comment" }))) + inset,
+        0,
+      );
+    });
+
+    test(`a comment's box joins the glass over its lines, ${pose}, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openIn(view, daemon, page, ITEMS);
+      await page.setViewportSize(size);
+      await selectItems(page);
+      await selection(page).getByRole("button", { name: "Comment" }).tap();
+
+      await expectJoined(page);
+      await expectOver(
+        page.locator(HELD_GLASS),
+        await itemBox(page, view, 12),
+        await itemBox(page, view, 15),
+      );
+    });
+  }
+}
+
+for (const view of VIEWS) {
+  for (const [way, first, last, side] of [
+    ["down", 12, 15, "top"],
+    ["up", 15, 12, "bottom"],
+  ] as const) {
+    test(`the glass keeps to the line a selection running ${way} started on in every frame of a swipe, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      await openIn(view, daemon, page, ITEMS);
+      await selectItems(page, first, last);
+      await pastScrollSettle(page);
+      await expectOver(
+        page.locator(HELD_GLASS),
+        await itemBox(page, view, 12),
+        await itemBox(page, view, 15),
+      );
+
+      // How far that line stands from the nearer end of the pane, less the gap at rest, frame by
+      // frame. It is at the pane's other end once the current line has passed it.
+      const other = await planItem(page, last).elementHandle();
+      await planItem(page, first).evaluate(
+        (line, { glass, side, other }) => {
+          const pane = document.querySelector(glass)!;
+          const gap = (to: Element, end: "top" | "bottom") =>
+            pane.getBoundingClientRect()[end] - to.getBoundingClientRect()[end];
+          const otherSide = side === "top" ? "bottom" : "top";
+          const rest = gap(line, side);
+          const otherRest = gap(other!, otherSide);
+          const record = window as unknown as { offBy: number[] };
+          record.offBy = [];
+          const sample = () => {
+            const off = Math.min(
+              Math.abs(gap(line, side) - rest),
+              Math.abs(gap(line, otherSide) - otherRest),
+            );
+            record.offBy.push(Math.round(off * 10) / 10);
+            requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        },
+        { glass: HELD_GLASS, side, other },
+      );
+
+      const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+      const from = { x: plan.x + plan.width / 2, y: plan.y + plan.height * 0.6 };
+      const hand = await finger(page);
+      // The first carries the current line past the one the selection started on.
+      for (const by of way === "down" ? [150, -47, 58, -53] : [-150, 47, -58, 53]) {
+        const before = await scrolled(page);
+        // Sent together, or on a busy host the press lasts long enough to start a new selection.
+        await Promise.all([
+          hand.down(from),
+          hand.slide({ x: from.x, y: from.y + Math.sign(by) * 20 }, 1),
+        ]);
+        await hand.slide({ x: from.x, y: from.y + by }, 8);
+        await hand.up();
+        await pastScrollSettle(page);
+        await untilStill(() => edges(page.locator(HELD_GLASS)).then((pane) => pane[side]));
+        expect(await scrolled(page)).not.toBe(before);
+      }
+
+      const offBy = await page.evaluate(() => (window as unknown as { offBy: number[] }).offBy);
+      expect(offBy.filter((px) => px > 3)).toEqual([]);
+    });
+
+    test(`a saved comment inside a selection running ${way} keeps its colour, also in a swipe, in ${view}`, async ({
+      daemon,
+      page,
+    }) => {
+      const id = await daemon.seed({ plan: ITEMS });
+      // Item 13's line.
+      const on = { startLine: 15, endLine: 15 };
+      await daemon.putDraft(id, { annotations: [{ id: "ann", ...on, comment: "Why?" }] });
+      await page.goto("/");
+      await planSurface(page);
+      await waitPastSafeModeGrace(page);
+      if (view === "preview") await showPreview(page);
+      await selectItems(page, first, last);
+      await pastScrollSettle(page);
+
+      const card = page.locator("[data-annotation-card]");
+      // The foot of the card's left side, inside its rounded corner and clear of its words.
+      const corner = async () => {
+        const { left, bottom } = await edges(card);
+        // Playwright's `animations: "disabled"` would end the scroll-driven one that places the
+        // glass, and so take the glass off the card.
+        return page.screenshot({
+          clip: { x: Math.round(left) + 10, y: Math.round(bottom) - 5, width: 4, height: 2 },
+        });
+      };
+      const inSelection = await corner();
+      const plan = (await page.locator(PLAN_SURFACE).boundingBox())!;
+      const from = { x: plan.x + plan.width / 2, y: plan.y + plan.height * 0.6 };
+      const hand = await finger(page);
+      const by = way === "down" ? -47 : 47;
+      // Sent together, or on a busy host the press lasts long enough to start a new selection.
+      await Promise.all([
+        hand.down(from),
+        hand.slide({ x: from.x, y: from.y + Math.sign(by) * 20 }, 1),
+      ]);
+      await hand.slide({ x: from.x, y: from.y + by }, 8);
+      const inSwipe = await corner();
+      await hand.up();
+      await pastScrollSettle(page);
+
+      await selection(page).getByRole("button", { name: "Cancel" }).tap();
+      await expect(page.locator(HELD_GLASS)).toHaveCount(0);
+      // The held fill fades.
+      await expect.poll(async () => inSelection.equals(await corner())).toBe(true);
+      expect(inSwipe.equals(inSelection)).toBe(true);
+    });
+  }
+}
 
 test("the selection's keys fit a finger and show a keyboard's focus", async ({ daemon, page }) => {
   await openIn("preview", daemon, page);

@@ -145,6 +145,7 @@ function mountLine(frameMs = FRAME_MS) {
     current: () => lineAt(readingLineAt(scroller.scrollTop, PAGE)),
     /** Where the band's middle stands in the plan. */
     bandY: () => readingLineAt(scroller.scrollTop, PAGE) + (drawn?.offset ?? Number.NaN),
+    drawn: () => drawn,
   };
 }
 
@@ -179,6 +180,31 @@ describe("a scroll", () => {
     expect(landed).toEqual([]);
     lift();
     expect(landed).toEqual([40]);
+  });
+});
+
+describe("a selection", () => {
+  const select = (from: number, to: number) => {
+    const plan = mountLine();
+    plan.host.anchor = { line: from, column: 0 };
+    plan.scroll(scrollFor(to));
+    plan.scrollEnd();
+    plan.line.followAnchor();
+    return plan;
+  };
+
+  test.each([
+    ["above", 30, 40, { up: 10.5 * ROW, down: 0, count: 11 }],
+    ["below", 40, 30, { up: 0, down: 10.5 * ROW, count: 11 }],
+    ["on", 40, 40, { up: 0, down: 0, count: 1 }],
+  ])("reaches from the line's middle to the far end of one %s it", (_, from, to, selection) => {
+    expect(select(from, to).drawn()?.selection).toEqual(selection);
+  });
+
+  test("keeps its far end still while the plan moves under the line", () => {
+    const { scroll, drawn } = select(30, 40);
+    scroll(scrollFor(40) + 7);
+    expect(drawn()?.selection?.up).toBe(10.5 * ROW + 7);
   });
 });
 
